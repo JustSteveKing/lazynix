@@ -71,7 +71,19 @@
           # back to its built-in Catppuccin Mocha copy, so it is never unstyled.
           meta = {
             description = "A TUI for NixOS generations, closures and rebuilds";
+            homepage = "https://github.com/JustSteveKing/lazynix";
+            license = pkgs.lib.licenses.mit;
             mainProgram = "lazynix";
+
+            # Linux only, and stated rather than left to default. This reads
+            # /nix/var/nix/profiles and shells out to nixos-rebuild; there is
+            # nothing for it to do on darwin, and a package that builds there
+            # and then fails at runtime is worse than one that will not build.
+            #
+            # The devShells above are still declared for darwin, which is
+            # deliberate — the code can be worked on and unit-tested anywhere,
+            # since everything that touches a real system skips cleanly.
+            platforms = pkgs.lib.platforms.linux;
           };
         };
       });

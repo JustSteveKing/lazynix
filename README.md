@@ -205,6 +205,10 @@ go test ./internal/ui/ -run TestRender -v
 Build with `CGO_ENABLED=0` — nothing here needs cgo, and a NixOS shell without
 gcc will otherwise fail on `runtime/cgo`.
 
+## Licence
+
+MIT — see [LICENSE](LICENSE).
+
 ## Status
 
 Implemented: generations, closure diffs, flake input ages, rollback, switching
