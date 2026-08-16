@@ -1,0 +1,53 @@
+# golangci-lint v2 schema. `version` is required and is the CONFIG format
+# version, not the tool's.
+version: "2"
+
+run:
+  # Everything here is Linux-only — it reads /nix/var/nix/profiles and shells
+  # out to nixos-rebuild — and CGO is not needed by anything in the dependency
+  # tree. Pinning it off matters because the devShell has no gcc, and without
+  # this the linter fails to typecheck os/user rather than reporting anything
+  # about this code.
+  build-tags: []
+
+linters:
+  default: standard
+
+  enable:
+    # Unhandled errors, minus the ones that are noise in a TUI.
+    - errcheck
+    - govet
+    - ineffassign
+    - staticcheck
+    - unused
+
+    # A TUI builds a lot of strings; these two catch the reallocation-heavy
+    # ways of doing it.
+    - misspell
+    - unconvert
+
+  settings:
+    errcheck:
+      # Writing to a bytes.Buffer or strings.Builder cannot fail, and checking
+      # it everywhere would bury the errors that matter.
+      exclude-functions:
+        - (*strings.Builder).WriteString
+        - (*strings.Builder).WriteByte
+        - (*strings.Builder).WriteRune
+
+    staticcheck:
+      checks:
+        - all
+        # ST1000 wants a package comment on every package; the ones here that
+        # have something to say have one.
+        - -ST1000
+
+formatters:
+  enable:
+    - gofmt
+
+issues:
+  # Report everything rather than the default cap of three per linter — a
+  # capped report looks clean when it is not.
+  max-issues-per-linter: 0
+  max-same-issues: 0

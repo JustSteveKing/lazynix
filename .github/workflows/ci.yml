@@ -1,0 +1,76 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# CI runs on plain ubuntu rather than NixOS, which is deliberate: it proves the
+# guards work. Everything that shells out to nixos-rebuild or reads
+# /nix/var/nix/profiles skips cleanly there, so a green run means the parsing,
+# rendering and command-construction are all sound without a NixOS machine in
+# the loop. Those are the parts a machine other than Steve's can check.
+#
+# The nix job builds the package, which DOES need nix — and which is the thing
+# that broke silently once already, when the flake could not see its own
+# untracked source.
+
+env:
+  # Nothing needs a C compiler, and the toolchain fails on runtime/cgo without
+  # this. Same reason as the devShell and the justfile.
+  CGO_ENABLED: "0"
+
+jobs:
+  go:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: gofmt
+        run: |
+          unformatted=$(gofmt -l .)
+          if [ -n "$unformatted" ]; then
+            echo "these files are not gofmt'd:"
+            echo "$unformatted"
+            exit 1
+          fi
+
+      - name: vet
+        run: go vet ./...
+
+      - name: test
+        run: go test ./... -timeout 15m
+
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - uses: golangci/golangci-lint-action@v6
+        with:
+          version: latest
+
+  nix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: cachix/install-nix-action@v27
+        with:
+          extra_nix_config: "experimental-features = nix-command flakes"
+
+      # `nix build` only sees git-tracked files. A new file that was never
+      # added is invisible to this, and the failure names a missing path rather
+      # than the git problem that caused it.
+      - name: build the package
+        run: nix build .#default --print-build-logs
+
+      - name: the binary runs
+        run: ./result/bin/lazynix --version

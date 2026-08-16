@@ -1,0 +1,182 @@
+package ui
+
+import (
+	"strings"
+	"testing"
+
+	tea "github.com/charmbracelet/bubbletea"
+
+	"github.com/juststeveking/lazynix/internal/nix"
+)
+
+// The invariant the whole confirmation exists for: pressing an action key must
+// open a confirmation and run NOTHING. If this ever regresses, a keypress
+// activates a different system generation.
+func TestActionKeysOnlyOpenAConfirmation(t *testing.T) {
+	requireNixOS(t)
+
+	base := loadReal(t, newTestModel(t, 100, 30))
+
+	for _, tc := range []struct {
+		key  string
+		want string
+	}{
+		{"r", "Roll back"},
+		{"X", "Collect garbage"},
+	} {
+		m := send(t, base, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(tc.key)})
+		if m.pending == nil {
+			t.Fatalf("%q did not open a confirmation", tc.key)
+		}
+		if !strings.Contains(m.pending.title, tc.want) {
+			t.Errorf("%q opened %q, want something containing %q", tc.key, m.pending.title, tc.want)
+		}
+
+		// The command must be visible before anything can be confirmed.
+		out := m.View()
+		if !strings.Contains(out, "$ sudo") {
+			t.Errorf("%q confirmation does not show the command:\n%s", tc.key, out)
+		}
+		if !strings.Contains(out, "run this?") {
+			t.Errorf("%q confirmation does not ask:\n%s", tc.key, out)
+		}
+	}
+}
+
+// While a confirmation is open it must own the keyboard. A stray 'q' landing on
+// quit, or 'i' switching pane behind the dialog, means the next keypress goes
+// somewhere other than where the screen says.
+func TestConfirmationCapturesTheKeyboard(t *testing.T) {
+	requireNixOS(t)
+
+	m := send(t, loadReal(t, newTestModel(t, 100, 30)),
+		tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("r")})
+	if m.pending == nil {
+		t.Fatal("no confirmation to test")
+	}
+
+	for _, k := range []string{"i", "d", "j", "q"} {
+		next := send(t, m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(k)})
+		if next.pending == nil {
+			t.Errorf("%q dismissed the confirmation", k)
+		}
+		if next.pane != m.pane {
+			t.Errorf("%q changed pane from behind the confirmation", k)
+		}
+	}
+
+	// n cancels without running.
+	cancelled := send(t, m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("n")})
+	if cancelled.pending != nil {
+		t.Error("n did not cancel")
+	}
+}
+
+// Enter must NOT confirm. It is the key most likely to be hit by reflex, and
+// the actions behind this dialog activate or delete system generations.
+func TestEnterDoesNotConfirm(t *testing.T) {
+	requireNixOS(t)
+
+	m := send(t, loadReal(t, newTestModel(t, 100, 30)),
+		tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("r")})
+	if m.pending == nil {
+		t.Fatal("no confirmation to test")
+	}
+
+	after := send(t, m, tea.KeyMsg{Type: tea.KeyEnter})
+	if after.pending == nil {
+		t.Fatal("enter confirmed the action — it must not")
+	}
+}
+
+// Deleting the generation you are running cannot work, and saying so beats
+// showing a confirmation for a command destined to fail.
+func TestDeleteRefusesTheCurrentGeneration(t *testing.T) {
+	requireNixOS(t)
+
+	m := loadReal(t, newTestModel(t, 100, 30))
+
+	// The list is newest-first and the current generation is the newest here,
+	// so the cursor already sits on it.
+	if len(m.gens) == 0 || !m.gens[0].Current {
+		t.Skip("the newest generation is not the current one on this machine")
+	}
+
+	after := send(t, m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("x")})
+	if after.pending != nil {
+		t.Error("a confirmation was offered for deleting the running generation")
+	}
+	if after.err == nil {
+		t.Error("no explanation was given")
+	}
+}
+
+// Switching generations is genuinely two commands, and the second must not run
+// if the first fails — a profile that moved without being activated leaves the
+// machine's profile and running state disagreeing.
+func TestSwitchToGenerationIsTwoCommands(t *testing.T) {
+	cmds := nix.SwitchToGenerationArgs(42)
+	if len(cmds) != 2 {
+		t.Fatalf("expected 2 commands, got %d: %v", len(cmds), cmds)
+	}
+	if !strings.Contains(strings.Join(cmds[0], " "), "--switch-generation 42") {
+		t.Errorf("first command does not move the profile: %v", cmds[0])
+	}
+	if !strings.Contains(strings.Join(cmds[1], " "), "switch-to-configuration") {
+		t.Errorf("second command does not activate: %v", cmds[1])
+	}
+	for i, c := range cmds {
+		if c[0] != "sudo" {
+			t.Errorf("command %d is not privileged: %v", i, c)
+		}
+	}
+}
+
+// The build command must never acquire sudo, and the activating ones must
+// always have it.
+func TestRebuildArgsPrivilege(t *testing.T) {
+	build := nix.RebuildArgs("/home/steve/nixconfig", "framework", nix.RebuildBuild)
+	if build[0] == "sudo" {
+		t.Errorf("build should not need root: %v", build)
+	}
+	if !strings.Contains(strings.Join(build, " "), "--flake /home/steve/nixconfig#framework") {
+		t.Errorf("build does not name the flake: %v", build)
+	}
+	// internal-json, not raw: the counters and the structured error positions
+	// both come out of the protocol, and neither exists in the human format.
+	if !strings.Contains(strings.Join(build, " "), "--log-format internal-json") {
+		t.Errorf("build does not request the JSON protocol: %v", build)
+	}
+
+	for _, kind := range []nix.RebuildKind{nix.RebuildSwitch, nix.RebuildBoot, nix.RebuildTest} {
+		argv := nix.RebuildArgs("/x", "h", kind)
+		if argv[0] != "sudo" {
+			t.Errorf("%s should need root: %v", kind, argv)
+		}
+		if !kind.NeedsRoot() {
+			t.Errorf("%s.NeedsRoot() is false", kind)
+		}
+
+		// These run in a terminal handed to the user so sudo can prompt, and
+		// nothing parses their output. Asking for internal-json there would
+		// fill that terminal with raw JSON for a human to read.
+		if strings.Contains(strings.Join(argv, " "), "internal-json") {
+			t.Errorf("%s asks for machine-readable logs it will show to a human: %v", kind, argv)
+		}
+	}
+	if nix.RebuildBuild.NeedsRoot() {
+		t.Error("build claims to need root")
+	}
+}
+
+func TestActionRendersItsCommands(t *testing.T) {
+	a := switchToAction(nix.Generation{Number: 42})
+
+	got := a.String()
+	if strings.Count(got, "\n") != 1 {
+		t.Errorf("expected two command lines, got:\n%s", got)
+	}
+	if !strings.Contains(got, "sudo nix-env") || !strings.Contains(got, "switch-to-configuration") {
+		t.Errorf("commands not rendered:\n%s", got)
+	}
+}
