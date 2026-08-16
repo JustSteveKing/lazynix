@@ -28,7 +28,7 @@ func failedModel(t *testing.T) Model {
 	t.Helper()
 
 	m := newTestModel(t, 100, 30)
-	m = send(t, m, hostMsg{host: "framework"})
+	m = send(t, m, targetMsg{target: flakeTarget()})
 	m.pane = paneRebuild
 	m = send(t, m, rebuildDoneMsg(nix.RebuildResult{
 		Kind:   nix.RebuildBuild,
@@ -40,7 +40,7 @@ func failedModel(t *testing.T) Model {
 
 func TestRebuildPaneShowsCommandBeforeRunning(t *testing.T) {
 	m := newTestModel(t, 100, 30)
-	m = send(t, m, hostMsg{host: "framework"})
+	m = send(t, m, targetMsg{target: flakeTarget()})
 	m.pane = paneRebuild
 
 	out := m.View()
@@ -137,7 +137,7 @@ func TestRebuildLogIsCapped(t *testing.T) {
 // correctly renders nothing.
 func TestRebuildProgressRendering(t *testing.T) {
 	m := newTestModel(t, 100, 30)
-	m = send(t, m, hostMsg{host: "framework"})
+	m = send(t, m, targetMsg{target: flakeTarget()})
 	m.pane = paneRebuild
 	m.rebuildState = rebuildRunning
 
@@ -181,7 +181,7 @@ func TestRebuildProgressRendering(t *testing.T) {
 // run on the keypress. Build, next to them, must never acquire sudo.
 func TestRebuildPaneActivationsConfirm(t *testing.T) {
 	base := newTestModel(t, 100, 30)
-	base = send(t, base, hostMsg{host: "framework"})
+	base = send(t, base, targetMsg{target: flakeTarget()})
 	base.pane = paneRebuild
 
 	for _, tc := range []struct{ key, want string }{
@@ -219,20 +219,18 @@ func TestRebuildStreamsFromRealNixosRebuild(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
 
-	host, err := nix.DiscoverHost(ctx, "/home/steve/nixconfig")
+	target, err := nix.DiscoverTarget(ctx, configDir(t))
 	if err != nil {
-		t.Skipf("cannot resolve a host: %v", err)
+		t.Skipf("cannot resolve a target: %v", err)
 	}
-	if host != "framework" {
-		t.Logf("host resolved to %q", host)
-	}
+	t.Logf("target: %s", target.Describe())
 
 	events := make(chan nix.RebuildEvent, 256)
 	var count int
 	done := make(chan nix.RebuildResult, 1)
 
 	go func() {
-		done <- nix.Rebuild(ctx, "/home/steve/nixconfig", host, nix.RebuildBuild, events)
+		done <- nix.Rebuild(ctx, target, nix.RebuildBuild, events)
 	}()
 
 	for range events {
@@ -264,7 +262,12 @@ func TestRebuildRespectsCancellation(t *testing.T) {
 	}()
 
 	start := time.Now()
-	result := nix.Rebuild(ctx, "/home/steve/nixconfig", "framework", nix.RebuildBuild, events)
+	target, err := nix.DiscoverTarget(context.Background(), configDir(t))
+	if err != nil {
+		t.Skipf("cannot resolve a target: %v", err)
+	}
+
+	result := nix.Rebuild(ctx, target, nix.RebuildBuild, events)
 
 	if elapsed := time.Since(start); elapsed > 30*time.Second {
 		t.Errorf("cancellation took %s to take effect", elapsed)

@@ -27,21 +27,22 @@ const (
 
 // ── messages ────────────────────────────────────────────────────────────────
 
-type hostMsg struct {
-	host string
-	err  error
+type targetMsg struct {
+	target nix.Target
+	err    error
 }
 type rebuildEventMsg nix.RebuildEvent
 type rebuildDoneMsg nix.RebuildResult
 
-// discoverHost resolves which nixosConfiguration this flake means.
-func discoverHost(dir string) tea.Cmd {
+// discoverTarget works out what a rebuild here would build — a flake output,
+// or the channels when there is no flake.nix.
+func discoverTarget(dir string) tea.Cmd {
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), commandTimeout)
 		defer cancel()
 
-		host, err := nix.DiscoverHost(ctx, dir)
-		return hostMsg{host: host, err: err}
+		target, err := nix.DiscoverTarget(ctx, dir)
+		return targetMsg{target: target, err: err}
 	}
 }
 
@@ -63,10 +64,10 @@ func (m *Model) startBuild() tea.Cmd {
 	ctx, cancel := context.WithCancel(context.Background())
 	m.rebuildCancel = cancel
 
-	dir, host := m.flakeDir, m.host
+	target := m.target
 
 	run := func() tea.Msg {
-		return rebuildDoneMsg(nix.Rebuild(ctx, dir, host, nix.RebuildBuild, events))
+		return rebuildDoneMsg(nix.Rebuild(ctx, target, nix.RebuildBuild, events))
 	}
 
 	return tea.Batch(run, waitForEvent(events))
@@ -89,7 +90,7 @@ func waitForEvent(events <-chan nix.RebuildEvent) tea.Cmd {
 func (m Model) handleRebuildKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch {
 	case key.Matches(msg, m.keys.Build):
-		if m.rebuildState == rebuildRunning || m.host == "" {
+		if m.rebuildState == rebuildRunning || !m.target.Ready() {
 			return m, nil
 		}
 		return m, m.startBuild()
@@ -101,18 +102,18 @@ func (m Model) handleRebuildKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case key.Matches(msg, m.keys.RebuildSwitch):
-		if m.host == "" {
+		if !m.target.Ready() {
 			return m, nil
 		}
-		a := rebuildAction(m.flakeDir, m.host, nix.RebuildSwitch)
+		a := rebuildAction(m.target, nix.RebuildSwitch)
 		m.pending = &a
 		return m, nil
 
 	case key.Matches(msg, m.keys.BootDefault):
-		if m.host == "" {
+		if !m.target.Ready() {
 			return m, nil
 		}
-		a := rebuildAction(m.flakeDir, m.host, nix.RebuildBoot)
+		a := rebuildAction(m.target, nix.RebuildBoot)
 		m.pending = &a
 		return m, nil
 
@@ -211,17 +212,17 @@ func (m Model) viewRebuild() string {
 	var rows []string
 
 	switch {
-	case m.hostErr != nil:
+	case m.targetErr != nil:
 		rows = append(rows,
 			m.styles.Error.Render("cannot work out which configuration to build"),
-			m.styles.Subtle.Render(wrap(m.hostErr.Error(), min(m.width-2, 90))))
-	case m.host == "":
+			m.styles.Subtle.Render(wrap(m.targetErr.Error(), min(m.width-2, 90))))
+	case !m.target.Ready():
 		rows = append(rows, m.styles.Subtle.Render("resolving the flake…"))
 	default:
 		rows = append(rows, m.styles.Title.Render("rebuild")+
-			m.styles.Subtle.Render("  "+m.flakeDir+"#"+m.host))
+			m.styles.Subtle.Render("  "+m.target.Describe()))
 		rows = append(rows, m.styles.Subtle.Render(
-			"  $ "+quoteArgv(nix.RebuildArgs(m.flakeDir, m.host, nix.RebuildBuild))))
+			"  $ "+quoteArgv(nix.RebuildArgs(m.target, nix.RebuildBuild))))
 	}
 
 	switch m.rebuildState {

@@ -24,10 +24,16 @@ func (m Model) viewHeader() string {
 		scheme = "unthemed"
 	}
 
-	line := title + m.styles.Subtle.Render("  "+itoa(len(m.gens))+" generations  ·  "+scheme)
+	line := title + m.styles.Subtle.Render(
+		"  "+m.profile.Name()+"  ·  "+itoa(len(m.gens))+" generations  ·  "+scheme)
 
 	var status string
 	switch {
+	// Only a system profile has a booted configuration to compare against, so
+	// for any other the question is not asked rather than answered with
+	// "unknown" — which would imply it could have been known.
+	case !m.profile.System:
+		status = m.styles.Subtle.Render(m.profile.Path)
 	case m.boot.Current == "":
 		status = m.styles.Subtle.Render("boot state unknown")
 	case m.boot.RebootRequired():
@@ -113,7 +119,7 @@ func (m Model) handleGenerationsKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.err = errGenerationCollected
 			return m, nil
 		}
-		a := switchToAction(g)
+		a := switchToAction(m.profile, g)
 		m.pending = &a
 		return m, nil
 
@@ -129,7 +135,7 @@ func (m Model) handleGenerationsKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.err = errCannotDeleteCurrent
 			return m, nil
 		}
-		a := deleteAction(g)
+		a := deleteAction(m.profile, g)
 		m.pending = &a
 		return m, nil
 	}
@@ -242,6 +248,14 @@ func (m Model) viewGenerations() string {
 		b.WriteString("\n")
 	}
 
+	// Name the selected generation's specialisations, which the +N in the
+	// kernel column only counts.
+	if g, ok := m.selected(); ok && len(g.Specialisations) > 0 {
+		b.WriteString(m.styles.Subtle.Render(
+			"  specialisations: " + strings.Join(g.Specialisations, ", ")))
+		b.WriteString("\n")
+	}
+
 	if end < len(m.gens) || offset > 0 {
 		b.WriteString(m.styles.Subtle.Render(
 			"  " + itoa(offset+1) + "–" + itoa(end) + " of " + itoa(len(m.gens))))
@@ -289,10 +303,22 @@ func (m Model) renderGeneration(i int, cursor bool) string {
 		size = m.styles.Removed.Render("collected")
 	}
 
+	// Specialisations are alternative activations built alongside a generation
+	// — a different kernel, a different desktop — and they are reachable from
+	// the boot menu, so a generation that has them is materially different from
+	// one that does not. list-generations reports them and nothing showed them.
+	// Appended to the kernel column rather than given one of their own: almost
+	// every generation has none, and a column that is empty on every row is
+	// worse than a suffix on the few rows that need it.
+	kernel := g.Kernel
+	if n := len(g.Specialisations); n > 0 {
+		kernel += " +" + itoa(n)
+	}
+
 	row := pad(itoa(g.Number), 6) +
 		pad(shortDate(g.Date), 16) +
 		pad(humanAge(timeSince(g.Date)), 8) +
-		pad(truncate(g.Kernel, 11), 12) +
+		pad(truncate(kernel, 11), 12) +
 		pad(truncate(commit, 11), 12) +
 		size
 

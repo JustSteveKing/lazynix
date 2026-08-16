@@ -87,8 +87,57 @@ type Styles struct {
 	Help lipgloss.Style
 }
 
-// Load resolves a palette and builds the styles from it.
-func Load() Styles { return New(LoadPalette()) }
+// Load resolves a palette and builds the styles from it, honouring NO_COLOR.
+func Load() Styles {
+	if NoColor() {
+		return NewPlain(LoadPalette())
+	}
+	return New(LoadPalette())
+}
+
+// NoColor reports whether NO_COLOR is set to anything non-empty, per
+// https://no-color.org — the presence of the variable is the signal, and any
+// value other than the empty string counts.
+//
+// Handled here rather than left to the terminal library. Lip Gloss does degrade
+// on its own, but it does so by detecting the terminal, which means the
+// behaviour cannot be tested anywhere a terminal is absent — which is
+// everywhere the tests run. An explicit check is one line and can be asserted.
+func NoColor() bool { return os.Getenv("NO_COLOR") != "" }
+
+// NewPlain builds a style set with no colour at all.
+//
+// Bold is kept. NO_COLOR is about colour specifically, and a list where the
+// current generation is indistinguishable from the rest would be a worse
+// answer to "do not use colour" than one that leans on weight instead. The
+// markers in the generation list (●, ○) and the diff prefixes (+, -, ~) carry
+// the same information without either.
+func NewPlain(p Palette) Styles {
+	plain := lipgloss.NewStyle()
+	bold := lipgloss.NewStyle().Bold(true)
+
+	return Styles{
+		Palette: p,
+
+		Title:    bold,
+		Subtle:   plain,
+		Normal:   plain,
+		Selected: lipgloss.NewStyle().Reverse(true),
+
+		Current: bold,
+		Booted:  plain,
+
+		Added:   plain,
+		Removed: plain,
+		Changed: plain,
+
+		Good:  plain,
+		Warn:  bold,
+		Error: bold,
+
+		Help: plain,
+	}
+}
 
 // LoadPalette finds a palette by the resolution order documented above.
 func LoadPalette() Palette {

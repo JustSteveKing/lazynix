@@ -115,7 +115,7 @@ func TestDeleteRefusesTheCurrentGeneration(t *testing.T) {
 // if the first fails — a profile that moved without being activated leaves the
 // machine's profile and running state disagreeing.
 func TestSwitchToGenerationIsTwoCommands(t *testing.T) {
-	cmds := nix.SwitchToGenerationArgs(42)
+	cmds := nix.SwitchToGenerationArgs(nix.SystemProfile(), 42)
 	if len(cmds) != 2 {
 		t.Fatalf("expected 2 commands, got %d: %v", len(cmds), cmds)
 	}
@@ -134,8 +134,14 @@ func TestSwitchToGenerationIsTwoCommands(t *testing.T) {
 
 // The build command must never acquire sudo, and the activating ones must
 // always have it.
+// A flake target for the argv tests. Constructed rather than discovered — the
+// point is what RebuildArgs does with it, not whether this machine has one.
+func flakeTarget() nix.Target {
+	return nix.Target{Dir: "/home/steve/nixconfig", Flake: true, Host: "framework"}
+}
+
 func TestRebuildArgsPrivilege(t *testing.T) {
-	build := nix.RebuildArgs("/home/steve/nixconfig", "framework", nix.RebuildBuild)
+	build := nix.RebuildArgs(flakeTarget(), nix.RebuildBuild)
 	if build[0] == "sudo" {
 		t.Errorf("build should not need root: %v", build)
 	}
@@ -149,7 +155,7 @@ func TestRebuildArgsPrivilege(t *testing.T) {
 	}
 
 	for _, kind := range []nix.RebuildKind{nix.RebuildSwitch, nix.RebuildBoot, nix.RebuildTest} {
-		argv := nix.RebuildArgs("/x", "h", kind)
+		argv := nix.RebuildArgs(flakeTarget(), kind)
 		if argv[0] != "sudo" {
 			t.Errorf("%s should need root: %v", kind, argv)
 		}
@@ -170,7 +176,7 @@ func TestRebuildArgsPrivilege(t *testing.T) {
 }
 
 func TestActionRendersItsCommands(t *testing.T) {
-	a := switchToAction(nix.Generation{Number: 42})
+	a := switchToAction(nix.SystemProfile(), nix.Generation{Number: 42})
 
 	got := a.String()
 	if strings.Count(got, "\n") != 1 {

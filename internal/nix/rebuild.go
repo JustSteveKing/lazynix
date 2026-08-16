@@ -13,8 +13,63 @@ import (
 	"sync"
 )
 
-// SystemProfilePath is the profile that generation actions operate on.
-const SystemProfilePath = "/nix/var/nix/profiles/system"
+// Target is what a rebuild will build: either a flake output, or the system's
+// configured channels.
+//
+// NOT EVERY NixOS IS A FLAKE. A channel-based system has no flake.nix and no
+// nixosConfigurations to discover, and `nixos-rebuild build --flake …` against
+// one fails at the flake reference rather than at anything real. It is still a
+// perfectly ordinary NixOS with a system profile full of generations, so the
+// browsing and diffing parts have nothing to do with this — only the rebuild
+// pane does.
+type Target struct {
+	// Dir is where flake.lock is read from and where the rebuild runs. Set
+	// even for a channel-based system, because that is still the directory the
+	// user pointed at.
+	Dir string
+
+	// Flake is true when Dir contains a flake.nix. Host is meaningful only
+	// then.
+	Flake bool
+	Host  string
+}
+
+// Describe is the one-line label for the pane.
+func (t Target) Describe() string {
+	if t.Flake {
+		return t.Dir + "#" + t.Host
+	}
+	return "channels (no flake in " + t.Dir + ")"
+}
+
+// Ready reports whether a rebuild can be attempted. A flake target needs its
+// host resolved first; a channel target needs nothing.
+func (t Target) Ready() bool { return !t.Flake || t.Host != "" }
+
+// IsFlake reports whether a directory contains a flake.
+func IsFlake(dir string) bool {
+	_, err := os.Stat(filepath.Join(dir, "flake.nix"))
+	return err == nil
+}
+
+// DiscoverTarget works out what a rebuild in this directory would build.
+//
+// A directory with no flake.nix is not an error — it is a channel-based system,
+// which is a supported thing to be. Only a directory that HAS a flake and whose
+// configurations cannot be resolved is a problem worth reporting.
+func DiscoverTarget(ctx context.Context, dir string) (Target, error) {
+	t := Target{Dir: dir, Flake: IsFlake(dir)}
+	if !t.Flake {
+		return t, nil
+	}
+
+	host, err := DiscoverHost(ctx, dir)
+	if err != nil {
+		return t, err
+	}
+	t.Host = host
+	return t, nil
+}
 
 // DiscoverHost works out which nixosConfiguration in a flake belongs to this
 // machine.
@@ -117,10 +172,13 @@ func (r RebuildResult) Failed() bool { return r.Err != nil }
 // RebuildArgs is the command a run will execute, exposed so the UI can show it
 // before running anything. Nothing here should ever run a command the user has
 // not seen.
-func RebuildArgs(flakeDir, host string, kind RebuildKind) []string {
-	args := []string{
-		"nixos-rebuild", string(kind),
-		"--flake", flakeDir + "#" + host,
+func RebuildArgs(t Target, kind RebuildKind) []string {
+	args := []string{"nixos-rebuild", string(kind)}
+
+	// A channel-based system takes no --flake at all; nixos-rebuild reads
+	// <nixos-config> and the channels the way it always has.
+	if t.Flake {
+		args = append(args, "--flake", t.Dir+"#"+t.Host)
 	}
 
 	// THE LOG FORMAT DEPENDS ON WHO IS GOING TO READ IT, and getting this
@@ -161,12 +219,12 @@ type RebuildEvent struct {
 // Only ever used for `build`, which needs no privileges. A privileged kind
 // would block forever here waiting for a password prompt nothing is displaying
 // — those go through the UI's suspend-and-exec path instead.
-func Rebuild(ctx context.Context, flakeDir, host string, kind RebuildKind, events chan<- RebuildEvent) RebuildResult {
+func Rebuild(ctx context.Context, t Target, kind RebuildKind, events chan<- RebuildEvent) RebuildResult {
 	defer close(events)
 
-	argv := RebuildArgs(flakeDir, host, kind)
+	argv := RebuildArgs(t, kind)
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
-	cmd.Dir = flakeDir
+	cmd.Dir = t.Dir
 
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
@@ -263,10 +321,10 @@ func Rebuild(ctx context.Context, flakeDir, host string, kind RebuildKind, event
 // switch-to-configuration activates whatever the profile currently points at.
 // Running only the first leaves a machine whose profile and running state
 // disagree, which is a genuinely confusing place to be.
-func SwitchToGenerationArgs(generation int) [][]string {
+func SwitchToGenerationArgs(p Profile, generation int) [][]string {
 	return [][]string{
-		{"sudo", "nix-env", "-p", SystemProfilePath, "--switch-generation", itoa(generation)},
-		{"sudo", filepath.Join(SystemProfilePath, "bin", "switch-to-configuration"), "switch"},
+		{"sudo", "nix-env", "-p", p.Path, "--switch-generation", itoa(generation)},
+		{"sudo", filepath.Join(p.Path, "bin", "switch-to-configuration"), "switch"},
 	}
 }
 
@@ -280,8 +338,8 @@ func RollbackArgs() []string {
 // DeleteGenerationArgs removes generations from the profile. The closures stay
 // on disk until a garbage collection actually runs — deleting a generation
 // frees no space by itself, which is a common surprise.
-func DeleteGenerationArgs(generations []int) []string {
-	args := []string{"sudo", "nix-env", "-p", SystemProfilePath, "--delete-generations"}
+func DeleteGenerationArgs(p Profile, generations []int) []string {
+	args := []string{"sudo", "nix-env", "-p", p.Path, "--delete-generations"}
 	for _, g := range generations {
 		args = append(args, itoa(g))
 	}

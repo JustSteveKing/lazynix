@@ -21,10 +21,11 @@ import (
 	"time"
 )
 
-// SystemProfile is the directory holding the system generation symlinks. Each
+// ProfilesDir holds every profile's generation symlinks. A profile is a link
+// in here plus its numbered generations. Each
 // generation is `system-<N>-link` pointing into the store, plus a `system`
 // symlink naming the current one.
-const SystemProfile = "/nix/var/nix/profiles"
+const ProfilesDir = "/nix/var/nix/profiles"
 
 // Generation is one entry in the system profile.
 type Generation struct {
@@ -69,17 +70,24 @@ type rawGeneration struct {
 // with no zone and no T separator.
 const generationDateLayout = "2006-01-02 15:04:05"
 
-// Generations lists the system profile, newest first.
+// Generations lists a profile's generations, newest first.
 //
-// It shells out to nixos-rebuild rather than reading the symlinks directly
-// because that command is the only place the NixOS version, kernel version and
-// configuration revision of a generation are available without evaluating it —
-// they come from files inside the closure that it already knows how to find.
-// It needs no privileges and takes well under a tenth of a second.
-func Generations(ctx context.Context) ([]Generation, error) {
+// For the system profile it shells out to nixos-rebuild, because that command
+// is the only place the NixOS version, kernel version and configuration
+// revision of a generation are available without evaluating it — they come from
+// files inside the closure that it already knows how to find. It needs no
+// privileges and takes well under a tenth of a second.
+//
+// Every other profile is read from its symlinks; see generationsFromLinks for
+// what that can and cannot report.
+func Generations(ctx context.Context, p Profile) ([]Generation, error) {
+	if !p.System {
+		return generationsFromLinks(p)
+	}
+
 	out, err := run(ctx, "nixos-rebuild", "list-generations", "--json")
 	if err != nil {
-		return nil, fmt.Errorf("listing generations: %w", err)
+		return nil, listGenerationsError(err)
 	}
 
 	var raw []rawGeneration
@@ -98,7 +106,7 @@ func Generations(ctx context.Context) ([]Generation, error) {
 			Rev:             r.ConfigurationRevision,
 			Current:         r.Current,
 			Specialisations: r.Specialisations,
-			Link:            filepath.Join(SystemProfile, fmt.Sprintf("system-%d-link", r.Generation)),
+			Link:            filepath.Join(ProfilesDir, fmt.Sprintf("system-%d-link", r.Generation)),
 		}
 
 		// A malformed date is not worth failing the whole listing over; a
@@ -121,6 +129,36 @@ func Generations(ctx context.Context) ([]Generation, error) {
 
 	sort.Slice(gens, func(i, j int) bool { return gens[i].Number > gens[j].Number })
 	return gens, nil
+}
+
+// listGenerationsError turns the exec failure into something that names the
+// cause.
+//
+// `list-generations --json` is a relatively recent addition to nixos-rebuild,
+// and on a NixOS old enough to lack it the raw failure is an argparse complaint
+// about an unrecognised argument — which reads as a bug in this tool rather
+// than as a version floor. Nothing else here depends on a modern nixos-rebuild,
+// so it is worth saying so precisely instead of bumping a documented minimum
+// nobody would read.
+func listGenerationsError(err error) error {
+	msg := err.Error()
+
+	switch {
+	case strings.Contains(msg, "executable file not found"):
+		return fmt.Errorf(
+			"nixos-rebuild is not on PATH — the system profile needs it; " +
+				"use --profile to inspect a profile that does not")
+
+	case strings.Contains(msg, "unrecognized arguments"),
+		strings.Contains(msg, "unrecognised arguments"),
+		strings.Contains(msg, "invalid choice"),
+		strings.Contains(msg, "--json"):
+		return fmt.Errorf(
+			"this nixos-rebuild does not support `list-generations --json`, "+
+				"which lazynix needs for the system profile (NixOS 24.11 or newer): %w", err)
+	}
+
+	return fmt.Errorf("listing generations: %w", err)
 }
 
 // CurrentSystem resolves /run/current-system — the configuration that is

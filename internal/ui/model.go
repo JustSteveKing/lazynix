@@ -32,6 +32,7 @@ type Model struct {
 	help   help.Model
 
 	flakeDir string
+	profile  nix.Profile
 
 	width, height int
 
@@ -66,12 +67,13 @@ type Model struct {
 	// confirmation owns the keyboard — see handleKey.
 	pending *action
 
-	// host is the nixosConfiguration attribute name, resolved from the flake
-	// rather than guessed from the hostname. See nix.DiscoverHost for why the
-	// two are not interchangeable.
-	host    string
-	hostErr error
-	editor  string
+	// target is what a rebuild would build — a flake output, or the system's
+	// channels when the directory has no flake.nix. Resolved rather than
+	// assumed: see nix.DiscoverTarget, and nix.DiscoverHost for why the
+	// hostname is not the configuration name.
+	target    nix.Target
+	targetErr error
+	editor    string
 
 	rebuildState    rebuildState
 	rebuildLog      []string
@@ -90,7 +92,7 @@ type Model struct {
 // New builds the initial model. Nothing is loaded here; the first commands run
 // from Init so that the UI paints immediately rather than after nix has been
 // shelled out to.
-func New(flakeDir string) Model {
+func New(flakeDir string, profile nix.Profile) Model {
 	h := help.New()
 	styles := theme.Load()
 	h.Styles.ShortKey = styles.Title
@@ -111,6 +113,7 @@ func New(flakeDir string) Model {
 		keys:          DefaultKeyMap(),
 		help:          h,
 		flakeDir:      flakeDir,
+		profile:       profile,
 		sizes:         map[int]int64{},
 		editor:        editor,
 		rebuildFollow: true,
@@ -120,10 +123,10 @@ func New(flakeDir string) Model {
 
 func (m Model) Init() tea.Cmd {
 	return tea.Batch(
-		loadGenerations(),
-		loadBootState(),
+		loadGenerations(m.profile),
+		loadBootState(m.profile),
 		loadInputs(m.flakeDir),
-		discoverHost(m.flakeDir),
+		discoverTarget(m.flakeDir),
 	)
 }
 
@@ -147,12 +150,12 @@ type errMsg struct{ err error }
 // the UI with no way out.
 const commandTimeout = 30 * time.Second
 
-func loadGenerations() tea.Cmd {
+func loadGenerations(p nix.Profile) tea.Cmd {
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), commandTimeout)
 		defer cancel()
 
-		gens, err := nix.Generations(ctx)
+		gens, err := nix.Generations(ctx, p)
 		if err != nil {
 			return errMsg{err}
 		}
@@ -160,8 +163,13 @@ func loadGenerations() tea.Cmd {
 	}
 }
 
-func loadBootState() tea.Cmd {
+func loadBootState(p nix.Profile) tea.Cmd {
 	return func() tea.Msg {
+		if !p.System {
+			// Only a system profile has a booted configuration to compare
+			// against. For any other, the header simply omits the question.
+			return bootMsg(nix.BootState{})
+		}
 		state, err := nix.ReadBootState()
 		if err != nil {
 			return errMsg{err}
@@ -269,8 +277,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.loading = ""
 		return m, nil
 
-	case hostMsg:
-		m.host, m.hostErr = msg.host, msg.err
+	case targetMsg:
+		m.target, m.targetErr = msg.target, msg.err
 		return m, nil
 
 	case rebuildEventMsg:
@@ -306,7 +314,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		// The profile has moved, so everything derived from it is stale.
 		m.sizes = map[int]int64{}
-		return m, tea.Batch(loadGenerations(), loadBootState())
+		return m, tea.Batch(loadGenerations(m.profile), loadBootState(m.profile))
 
 	case errMsg:
 		m.err = msg.err

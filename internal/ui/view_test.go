@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -23,10 +24,36 @@ import (
 //
 //	go test ./internal/ui/ -run TestRender -v
 
+// configDir is the flake the tests point at.
+//
+// Overridable so the suite is not tied to one person's machine: $LAZYNIX_TEST_FLAKE
+// names a flake to use, and tests that genuinely need one skip when there is
+// none rather than failing. The default is the config this was written
+// alongside, which keeps the local loop a plain `go test`.
+func configDir(t *testing.T) string {
+	t.Helper()
+	if dir := os.Getenv("LAZYNIX_TEST_FLAKE"); dir != "" {
+		return dir
+	}
+	return "/home/steve/nixconfig"
+}
+
+// requireFlake skips when the configured flake is not present, which is the
+// case on any machine other than the one this was written on unless
+// $LAZYNIX_TEST_FLAKE is set.
+func requireFlake(t *testing.T) string {
+	t.Helper()
+	dir := configDir(t)
+	if _, err := os.Stat(filepath.Join(dir, "flake.nix")); err != nil {
+		t.Skipf("no flake at %s (set $LAZYNIX_TEST_FLAKE)", dir)
+	}
+	return dir
+}
+
 func newTestModel(t *testing.T, width, height int) Model {
 	t.Helper()
 
-	m := New("/home/steve/nixconfig")
+	m := New(configDir(t), nix.SystemProfile())
 	next, _ := m.Update(tea.WindowSizeMsg{Width: width, Height: height})
 	return next.(Model)
 }
@@ -58,7 +85,7 @@ func loadReal(t *testing.T, m Model) Model {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
-	gens, err := nix.Generations(ctx)
+	gens, err := nix.Generations(ctx, nix.SystemProfile())
 	if err != nil {
 		t.Fatalf("Generations: %v", err)
 	}
@@ -66,7 +93,7 @@ func loadReal(t *testing.T, m Model) Model {
 	if err != nil {
 		t.Fatalf("ReadBootState: %v", err)
 	}
-	inputs, _ := nix.ReadLock("/home/steve/nixconfig")
+	inputs, _ := nix.ReadLock(configDir(t))
 
 	m = send(t, m, generationsMsg(gens))
 	m = send(t, m, bootMsg(boot))
@@ -91,7 +118,7 @@ func TestRenderBeforeDataArrives(t *testing.T) {
 // Before the first WindowSizeMsg the width is zero, and painting then would
 // render every column at zero width.
 func TestRenderBeforeResizeIsEmpty(t *testing.T) {
-	if got := New("/tmp").View(); got != "" {
+	if got := New("/tmp", nix.SystemProfile()).View(); got != "" {
 		t.Errorf("expected no output before the first resize, got %q", got)
 	}
 }
@@ -151,10 +178,11 @@ func TestRenderTinyTerminal(t *testing.T) {
 }
 
 func TestRenderInputs(t *testing.T) {
-	// loadReal shells out to nixos-rebuild for the generation list, so this
-	// needs the same guard as the rest even though the pane under test only
-	// reads flake.lock.
+	// Two guards, for two different dependencies: loadReal shells out to
+	// nixos-rebuild for the generation list, and the pane under test needs a
+	// flake to read a lock from.
 	requireNixOS(t)
+	requireFlake(t)
 
 	m := loadReal(t, newTestModel(t, 100, 30))
 	if len(m.inputs) == 0 {

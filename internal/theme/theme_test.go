@@ -3,6 +3,7 @@ package theme
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -99,6 +100,61 @@ func TestLoadPaletteRejectsMalformedJSON(t *testing.T) {
 
 	if got := LoadPalette().Scheme; got != fallback.Scheme {
 		t.Errorf("Scheme = %q, want the fallback for malformed JSON", got)
+	}
+}
+
+// NO_COLOR must produce styles with no colour in them, and must do so whether
+// or not a terminal is attached.
+//
+// Handled explicitly rather than left to Lip Gloss, which degrades by detecting
+// the terminal — behaviour that cannot be asserted anywhere the tests run,
+// since that is precisely where there is no terminal.
+func TestNoColor(t *testing.T) {
+	for _, tc := range []struct {
+		value string
+		want  bool
+	}{
+		{"", false},
+		{"1", true},
+		{"0", true},     // the spec is about presence, not truthiness
+		{"false", true}, // …including this, which is the classic trap
+	} {
+		t.Setenv("NO_COLOR", tc.value)
+		if got := NoColor(); got != tc.want {
+			t.Errorf("NO_COLOR=%q: NoColor() = %v, want %v", tc.value, got, tc.want)
+		}
+	}
+}
+
+func TestPlainStylesEmitNoColour(t *testing.T) {
+	s := NewPlain(fallback)
+
+	for name, style := range map[string]interface{ Render(...string) string }{
+		"Title": s.Title, "Added": s.Added, "Removed": s.Removed,
+		"Changed": s.Changed, "Current": s.Current, "Booted": s.Booted,
+		"Good": s.Good, "Warn": s.Warn, "Error": s.Error, "Subtle": s.Subtle,
+	} {
+		out := style.Render("x")
+
+		// No SGR colour parameters. Bold is deliberately allowed — NO_COLOR is
+		// about colour, and a list where the current generation is
+		// indistinguishable would be a worse answer to it.
+		for _, colour := range []string{"38;2;", "48;2;", "\x1b[3", "\x1b[4"} {
+			if strings.Contains(out, colour) {
+				t.Errorf("%s emitted colour under NO_COLOR: %q", name, out)
+			}
+		}
+		if out == "" {
+			t.Errorf("%s rendered nothing", name)
+		}
+	}
+}
+
+// Load must pick the plain set when NO_COLOR is set, not merely offer one.
+func TestLoadHonoursNoColor(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
+	if got := Load().Added.Render("x"); strings.Contains(got, "38;2;") {
+		t.Errorf("Load() returned coloured styles under NO_COLOR: %q", got)
 	}
 }
 

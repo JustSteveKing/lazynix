@@ -104,21 +104,21 @@ func rollbackAction() action {
 	}
 }
 
-func switchToAction(g nix.Generation) action {
+func switchToAction(p nix.Profile, g nix.Generation) action {
 	return action{
 		title: "Switch to generation " + itoa(g.Number),
 		detail: "Repoints the system profile and activates it. Two commands: the " +
 			"first moves the profile, the second applies it.",
-		commands: nix.SwitchToGenerationArgs(g.Number),
+		commands: nix.SwitchToGenerationArgs(p, g.Number),
 	}
 }
 
-func deleteAction(g nix.Generation) action {
+func deleteAction(p nix.Profile, g nix.Generation) action {
 	return action{
 		title: "Delete generation " + itoa(g.Number),
 		detail: "Removes it from the profile. This frees no disk space on its own — " +
 			"the closure stays until a garbage collection runs.",
-		commands: [][]string{nix.DeleteGenerationArgs([]int{g.Number})},
+		commands: [][]string{nix.DeleteGenerationArgs(p, []int{g.Number})},
 		danger:   true,
 	}
 }
@@ -126,7 +126,7 @@ func deleteAction(g nix.Generation) action {
 // rebuildAction is `switch` or `boot` — the kinds that activate and therefore
 // need root. `build` never comes through here: it runs unprivileged and streams
 // into the pane, which is the whole reason it is separate.
-func rebuildAction(flakeDir, host string, kind nix.RebuildKind) action {
+func rebuildAction(t nix.Target, kind nix.RebuildKind) action {
 	var detail string
 	switch kind {
 	case nix.RebuildSwitch:
@@ -140,9 +140,9 @@ func rebuildAction(flakeDir, host string, kind nix.RebuildKind) action {
 	}
 
 	return action{
-		title:    "nixos-rebuild " + string(kind) + "  (" + host + ")",
+		title:    "nixos-rebuild " + string(kind) + "  (" + t.Describe() + ")",
 		detail:   detail,
-		commands: [][]string{nix.RebuildArgs(flakeDir, host, kind)},
+		commands: [][]string{nix.RebuildArgs(t, kind)},
 	}
 }
 

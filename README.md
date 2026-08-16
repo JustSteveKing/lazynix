@@ -7,28 +7,36 @@ of what changed. `nix store diff-closures` prints an ANSI wall with no `--json`.
 Neither answers the question a machine that rebuilds often actually has: *does
 this difference require a reboot, and what can I delete*.
 
-```
-lazynix  5 generations  ·  Catppuccin Mocha
-✓ no reboot needed — system changed since boot, but kernel and initrd have not
-  the booted generation has been collected — there is no rollback target for it
-
-  gen   when            age     kernel      commit      size
-● 84    15 Aug 13:03    5h      7.1.6       a1b2c3d     4.2 GiB
-  83    14 Aug 03:50    2d      7.1.6       9f8e7d6
-```
+![lazynix](demo.gif)
 
 ## Usage
 
 ```
 lazynix                          # against the flake in the current directory
 lazynix ~/nixconfig              # or an explicit one
+lazynix --profile ~/.nix-profile # a profile other than the system one
 lazynix --palette tokyo.json     # theme it without rebuilding
 lazynix --version
 lazynix --help
 ```
 
-The flake directory is only used for reading `flake.lock`. The generation list
-and closure diffs come from the system profile and work from anywhere.
+The flake directory is only used for reading `flake.lock` and for the rebuild
+pane. The generation list and closure diffs come from the profile and work from
+anywhere.
+
+**Flakes are not required.** A directory with no `flake.nix` is a channel-based
+system, which is a supported thing to be — the rebuild pane drops the `--flake`
+argument and everything else is unaffected. Only the flake-input pane needs a
+`flake.lock`, and it stays empty rather than complaining without one.
+
+**Profiles other than the system one** work with `--profile`, which is how you
+look at a standalone home-manager. Those listings are poorer by necessity: the
+NixOS version, kernel version and configuration revision live in files inside a
+*system* closure and simply are not there. The number, the date and the closure
+are, which is enough for the list and the diff.
+
+`NO_COLOR` is honoured. Bold is kept — the spec is about colour, and the ●/○
+markers and `+`/`-`/`~` prefixes carry the same information without either.
 
 | key | |
 |---|---|
@@ -209,13 +217,42 @@ gcc will otherwise fail on `runtime/cgo`.
 
 MIT — see [LICENSE](LICENSE).
 
+## Re-recording the demo
+
+```bash
+go install ./cmd/lazynix   # the tape records whatever `lazynix` resolves to
+nix run nixpkgs#vhs -- demo.tape
+```
+
+VHS drives a headless terminal, which is the only way to record this: the
+rendering tests can print a pane but cannot show it responding to a keypress,
+and a plain pty capture never paints at all, because Bubble Tea blocks waiting
+for terminal capability responses a captured session never sends.
+
+The tape points `LAZYNIX_PALETTE` at the `palette.json` beside it, so the
+recording looks the same for anyone who re-records it rather than depending on
+a palette some NixOS config installed.
+
+**Remove `~/go/bin/lazynix` afterwards** if lazynix is also installed through
+Nix. `go install` puts a binary in `~/go/bin`, and a typical NixOS setup has
+that earlier on `PATH` than the profile — so a development build silently
+shadows the packaged one. It carries no palette and falls back to its built-in
+copy, which is invisible while the theme is Catppuccin because the fallback
+*is* Catppuccin. `command -v lazynix` shows which one is winning, and
+`lazynix --version` gives it away too: a development build reports `dev` rather
+than a revision.
+
 ## Status
 
 Implemented: generations, closure diffs, flake input ages, rollback, switching
 to a generation, deleting generations, garbage collection, `build`/`switch`/
-`boot` from the rebuild pane, live build progress, and error extraction with
-structured positions.
+`boot` from the rebuild pane, live build progress, error extraction with
+structured positions, non-flake (channel) systems, profiles other than the
+system one, specialisations, and `NO_COLOR`.
 
-Ideas not yet done: per-generation closure sizes computed in the background
-rather than on selection, `test` alongside `switch` and `boot`, and a filter on
-the diff pane for when a rebuild touches four hundred packages.
+Not done: the race detector has never run against the two goroutines in
+`nix.Rebuild`, because `-race` requires cgo and everything here builds with
+`CGO_ENABLED=0`. Also missing: per-generation closure sizes computed in the
+background rather than on selection, `test` alongside `switch` and `boot`, a
+filter on the diff pane for rebuilds that touch hundreds of packages, and a
+recover that restores the terminal if `Update` ever panics.

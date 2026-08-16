@@ -37,7 +37,7 @@ func TestGenerationsAgainstRealProfile(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
-	gens, err := Generations(ctx)
+	gens, err := Generations(ctx, SystemProfile())
 	if err != nil {
 		t.Fatalf("Generations: %v", err)
 	}
