@@ -71,6 +71,58 @@ In the rebuild pane:
 | `c` | cancel a running build |
 | `e` | open the failing file in your editor |
 
+## Updating
+
+There is no per-package update on NixOS. A package's version is a consequence
+of which nixpkgs your flake is pinned to, so the unit of update is an **input**,
+and moving one moves everything that came from it — "update nixpkgs" can mean
+four hundred packages and a kernel.
+
+Which is exactly why the update is worth previewing rather than just running:
+
+| key | in the inputs pane |
+|---|---|
+| `u` | update the selected input |
+| `U` | update every input |
+
+Both confirm first, showing the exact command. Then:
+
+1. the lock is moved
+2. the result is **built without being activated**
+3. the closure is diffed against the running system
+4. you keep it or revert
+
+```
+update  nixpkgs
+  inputs moved:
+  ~ nixpkgs                 3497aa5 → 9f2b1c4  (4 Aug → 16 Aug)
+  ~ home-manager            a1b2c3d → e5f6a7b  (9 Aug → 15 Aug)
+
+what this would change on the running system
+340 changed · 12 added · 0 removed · closure +1.2 GiB
+  ⚠ the kernel moves — this one needs a reboot after switching
+
+  keep this update?  y keep the lock   n revert it
+  nothing has been activated — keeping only means the next rebuild uses it
+```
+
+Reverting is a file write: `flake.lock` **is** the state, so putting the old
+bytes back is a complete undo, and nothing was activated in the meantime. The
+build produces a store path and stops.
+
+An input that is already current changes nothing, and the flow says so rather
+than spending a minute building to discover an empty diff.
+
+**Never run as root.** `flake.lock` belongs to whoever checked the repo out, and
+updating it under sudo leaves root owning the file — after which every later
+unprivileged update fails with a permission error naming the file but not the
+cause. The command lazynix shows and runs has no sudo in it, and a test asserts
+it never will.
+
+The preview builds with `nix build --no-link --print-out-paths` rather than
+`nixos-rebuild build`, so no `result` symlink is left in a config repo pointing
+at something you may be about to throw away.
+
 ## What it does that the built-in tools don't
 
 **Answers the reboot question honestly.** `switch` activates almost everything
@@ -244,11 +296,16 @@ than a revision.
 
 ## Status
 
-Implemented: generations, closure diffs, flake input ages, rollback, switching
-to a generation, deleting generations, garbage collection, `build`/`switch`/
-`boot` from the rebuild pane, live build progress, error extraction with
-structured positions, non-flake (channel) systems, profiles other than the
-system one, specialisations, and `NO_COLOR`.
+Implemented: generations, closure diffs, flake input ages **and updating them
+with a preview**, rollback, switching to a generation, deleting generations,
+garbage collection, `build`/`switch`/`boot` from the rebuild pane, live build
+progress, error extraction with structured positions, non-flake (channel)
+systems, profiles other than the system one, specialisations, and `NO_COLOR`.
+
+Aimed at being a complete nix manager in the way lazydocker is a docker
+manager. The pane still missing for that is the **store**: what is taking up
+space, which GC roots are holding it, and `nix why-depends` to answer why
+something is in a closure at all.
 
 Not done: the race detector has never run against the two goroutines in
 `nix.Rebuild`, because `-race` requires cgo and everything here builds with

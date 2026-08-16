@@ -27,6 +27,13 @@ type action struct {
 	// danger marks the ones that are hard to undo. Deleting generations is;
 	// switching between them is not.
 	danger bool
+
+	// update marks the flake-update action, which is handled differently once
+	// confirmed: it needs no privileges, so it streams into a pane rather than
+	// suspending the UI and handing the terminal to sudo. The inputs it names
+	// are carried here; empty means every input.
+	update       bool
+	updateInputs []string
 }
 
 // String renders the commands the way a shell would show them.
@@ -146,6 +153,29 @@ func rebuildAction(t nix.Target, kind nix.RebuildKind) action {
 	}
 }
 
+// updateAction moves one or more flake inputs, then previews the result.
+//
+// Note the absence of sudo in the command it shows. flake.lock belongs to
+// whoever checked the repo out, and updating it as root leaves root owning the
+// file — after which every later unprivileged update fails with a permission
+// error that names the file but not the cause.
+func updateAction(dir string, inputs []string) action {
+	what := "every input"
+	if len(inputs) > 0 {
+		what = strings.Join(inputs, ", ")
+	}
+
+	return action{
+		title: "Update " + what,
+		detail: "Moves the lock, builds the result WITHOUT activating it, and shows " +
+			"what it would change on the running system. Nothing is switched to, " +
+			"and the lock can be put back afterwards.",
+		commands:     [][]string{nix.UpdateArgs(dir, inputs)},
+		update:       true,
+		updateInputs: inputs,
+	}
+}
+
 func collectGarbageAction() action {
 	return action{
 		title: "Collect garbage older than 7 days",
@@ -178,13 +208,22 @@ func (m Model) viewConfirm() string {
 		rows = append(rows, m.styles.Changed.Render("  $ "+line))
 	}
 
+	// What happens next differs, and saying the wrong one is worse than saying
+	// nothing: an update neither hands the terminal over nor uses sudo, and
+	// telling someone it does is a claim they cannot check until it is too
+	// late to matter.
+	note := "  the terminal is handed over while it runs, so sudo can prompt"
+	if a.update {
+		note = "  runs unprivileged and streams here; nothing is activated, and the lock can be reverted"
+	}
+
 	rows = append(rows,
 		"",
 		m.styles.Normal.Render("  run this?  ")+
 			m.styles.Good.Render("y")+m.styles.Subtle.Render(" yes   ")+
 			m.styles.Warn.Render("n/esc")+m.styles.Subtle.Render(" no"),
 		"",
-		m.styles.Subtle.Render("  the terminal is handed over while it runs, so sudo can prompt"),
+		m.styles.Subtle.Render(note),
 	)
 
 	return lipgloss.JoinVertical(lipgloss.Left, rows...)

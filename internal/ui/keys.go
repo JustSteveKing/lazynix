@@ -19,6 +19,12 @@ type KeyMap struct {
 	Rebuild key.Binding
 	Back    key.Binding
 
+	// Updating an input. Lower-case for the selected one, upper-case for all
+	// of them — the same shape as the generation actions, where the wider
+	// blast radius gets the shift.
+	UpdateOne key.Binding
+	UpdateAll key.Binding
+
 	// Mutating actions. Each one only ever opens a confirmation showing the
 	// exact command; none of them runs anything on the keypress alone.
 	Rollback key.Binding
@@ -89,6 +95,15 @@ func DefaultKeyMap() KeyMap {
 		Back: key.NewBinding(
 			key.WithKeys("esc"),
 			key.WithHelp("esc", "back"),
+		),
+
+		UpdateOne: key.NewBinding(
+			key.WithKeys("u"),
+			key.WithHelp("u", "update this input"),
+		),
+		UpdateAll: key.NewBinding(
+			key.WithKeys("U"),
+			key.WithHelp("U", "update all inputs"),
 		),
 
 		// Lower-case r rolls back one; upper-case S switches to the selected
@@ -177,7 +192,9 @@ func (k KeyMap) shortHelpFor(p pane) []key.Binding {
 	case paneDiff:
 		return []key.Binding{k.Up, k.Down, k.Top, k.Bottom, k.Back, k.Help, k.Quit}
 	case paneInputs:
-		return []key.Binding{k.Up, k.Down, k.Inputs, k.Back, k.Help, k.Quit}
+		return []key.Binding{k.Up, k.Down, k.UpdateOne, k.UpdateAll, k.Back, k.Quit}
+	case paneUpdate:
+		return []key.Binding{k.Up, k.Down, k.Confirm, k.Deny, k.Cancel, k.Quit}
 	case paneRebuild:
 		return []key.Binding{k.Build, k.RebuildSwitch, k.BootDefault, k.Cancel, k.OpenEditor, k.Back, k.Quit}
 	default:
@@ -192,6 +209,7 @@ func (k KeyMap) FullHelp() [][]key.Binding {
 		{k.Diff, k.DiffCurrent, k.Mark},
 		{k.Rollback, k.SwitchTo, k.Delete, k.GC},
 		{k.Build, k.RebuildSwitch, k.BootDefault, k.Cancel, k.OpenEditor},
+		{k.UpdateOne, k.UpdateAll},
 		{k.Inputs, k.Rebuild, k.Back, k.Help, k.Quit},
 	}
 }

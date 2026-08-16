@@ -21,6 +21,7 @@ const (
 	paneDiff
 	paneInputs
 	paneRebuild
+	paneUpdate
 )
 
 // Model is the root Bubble Tea model. Panes are fields on it rather than
@@ -83,6 +84,10 @@ type Model struct {
 	rebuildResult   *nix.RebuildResult
 	rebuildOffset   int
 	rebuildFollow   bool
+
+	// update is the flake-update preview: update the lock, build without
+	// activating, diff against the running system, then keep or revert.
+	update updatePreview
 
 	loading string
 	err     error
@@ -325,6 +330,13 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.handleKey(msg)
 	}
 
+	// The update preview's messages live with its logic in update.go rather
+	// than swelling the switch above; handleUpdateMsg reports whether it
+	// recognised one.
+	if next, cmd, handled := m.handleUpdateMsg(msg); handled {
+		return next, cmd
+	}
+
 	return m, nil
 }
 
@@ -336,7 +348,18 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if m.pending != nil {
 		switch {
 		case key.Matches(msg, m.keys.Confirm):
-			return m, runAction(*m.pending)
+			a := *m.pending
+
+			// The update needs no privileges, so it streams into its own pane
+			// rather than suspending the UI to hand sudo a terminal. It also
+			// has to mutate the model — snapshotting the lock, switching pane —
+			// which a plain tea.Cmd cannot do.
+			if a.update {
+				m.pending = nil
+				return m.startUpdate(a.updateInputs)
+			}
+			return m, runAction(a)
+
 		case key.Matches(msg, m.keys.Deny):
 			m.pending = nil
 		}
@@ -388,6 +411,8 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m.handleInputsKey(msg)
 	case paneRebuild:
 		return m.handleRebuildKey(msg)
+	case paneUpdate:
+		return m.handleUpdateKey(msg)
 	}
 	return m, nil
 }
@@ -420,6 +445,8 @@ func (m Model) View() string {
 		body = m.viewInputs()
 	case paneRebuild:
 		body = m.viewRebuild()
+	case paneUpdate:
+		body = m.viewUpdate()
 	default:
 		body = m.viewGenerations()
 	}

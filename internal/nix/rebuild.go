@@ -1,16 +1,12 @@
 package nix
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
-	"sync"
 )
 
 // Target is what a rebuild will build: either a flake output, or the system's
@@ -203,15 +199,11 @@ func RebuildArgs(t Target, kind RebuildKind) []string {
 }
 
 // RebuildEvent is one update from a running rebuild.
-type RebuildEvent struct {
-	// Text is a line for the log, or empty when this event is progress only.
-	Text string
-
-	// Progress is the counters as of this event. Only meaningful when
-	// ProgressChanged is set.
-	Progress        Progress
-	ProgressChanged bool
-}
+//
+// An alias rather than a distinct type: a rebuild and an update preview want
+// exactly the same thing out of a nix invocation, and giving them two names for
+// one shape only means converting between them at every boundary.
+type RebuildEvent = StreamEvent
 
 // Rebuild runs nixos-rebuild, sending events to the channel as they arrive and
 // closing it when the process exits.
@@ -222,88 +214,14 @@ type RebuildEvent struct {
 func Rebuild(ctx context.Context, t Target, kind RebuildKind, events chan<- RebuildEvent) RebuildResult {
 	defer close(events)
 
-	argv := RebuildArgs(t, kind)
-	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
-	cmd.Dir = t.Dir
-
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		return RebuildResult{Kind: kind, Err: err}
-	}
-	stderr, err := cmd.StderrPipe()
-	if err != nil {
-		return RebuildResult{Kind: kind, Err: err}
-	}
-
-	if err := cmd.Start(); err != nil {
-		return RebuildResult{Kind: kind, Err: err}
-	}
-
-	var (
-		mu        sync.Mutex
-		collected strings.Builder
-		positions []Position
-		wg        sync.WaitGroup
-	)
-
-	// One parser across both streams. nix writes the protocol to stderr and
-	// leaves stdout for the wrapper's own output, but sharing the parser means
-	// interleaving is handled the same way either way, and progress state has
-	// exactly one home.
-	parser := NewLogParser()
-
-	consume := func(r io.Reader) {
-		defer wg.Done()
-		sc := bufio.NewScanner(r)
-
-		// nix can emit very long single lines — a store path list, or a
-		// derivation's whole environment on a build failure. The default 64 KiB
-		// limit would truncate exactly the diagnostic worth reading.
-		sc.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
-
-		for sc.Scan() {
-			mu.Lock()
-			ev := parser.Parse(sc.Text())
-			if ev.Text != "" {
-				collected.WriteString(ev.Text)
-				collected.WriteByte('\n')
-			}
-			if ev.Position != nil {
-				positions = append(positions, *ev.Position)
-			}
-			progress := parser.Progress()
-			mu.Unlock()
-
-			if ev.Text == "" && !ev.ProgressChanged {
-				continue
-			}
-			events <- RebuildEvent{
-				Text:            ev.Text,
-				Progress:        progress,
-				ProgressChanged: ev.ProgressChanged,
-			}
-		}
-	}
-
-	wg.Add(2)
-	go consume(stdout)
-	go consume(stderr)
-	wg.Wait()
-
-	runErr := cmd.Wait()
-
-	mu.Lock()
-	text := collected.String()
-	pos := positions
-	final := parser.Progress()
-	mu.Unlock()
+	res := stream(ctx, RebuildArgs(t, kind), t.Dir, events)
 
 	return RebuildResult{
 		Kind:      kind,
-		Err:       runErr,
-		Output:    text,
-		Positions: pos,
-		Progress:  final,
+		Err:       res.Err,
+		Output:    res.Output,
+		Positions: res.Positions,
+		Progress:  res.Progress,
 	}
 }
 

@@ -28,9 +28,17 @@ func TestShortHelpMatchesThePane(t *testing.T) {
 			notWant: []key.Binding{k.Build, k.Diff},
 		},
 		{
+			// The inputs pane advertises what you came here to do — update —
+			// rather than `i`, which merely toggles back and which `esc`
+			// already covers.
 			pane:    paneInputs,
-			want:    []key.Binding{k.Inputs, k.Back},
+			want:    []key.Binding{k.UpdateOne, k.UpdateAll, k.Back},
 			notWant: []key.Binding{k.Build, k.DiffCurrent},
+		},
+		{
+			pane:    paneUpdate,
+			want:    []key.Binding{k.Confirm, k.Deny},
+			notWant: []key.Binding{k.Diff, k.Build, k.UpdateAll},
 		},
 		{
 			pane:    paneGenerations,

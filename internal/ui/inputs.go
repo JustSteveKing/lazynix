@@ -24,7 +24,32 @@ func (m Model) handleInputsKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case key.Matches(msg, m.keys.Inputs):
 		m.pane = paneGenerations
 		m.cursor = 0
+
+	case key.Matches(msg, m.keys.UpdateOne):
+		if m.cursor < len(m.inputs) {
+			return m.confirmUpdate([]string{m.inputs[m.cursor].Name})
+		}
+
+	case key.Matches(msg, m.keys.UpdateAll):
+		return m.confirmUpdate(nil)
 	}
+	return m, nil
+}
+
+// confirmUpdate opens the confirmation for a flake update.
+//
+// Confirmed like every other mutating action even though it needs no
+// privileges, because it rewrites flake.lock — a file under version control
+// that the rest of the config is pinned by. The command shown is the exact one
+// that runs, and notably has no sudo in front of it: see nix.UpdateArgs.
+func (m Model) confirmUpdate(inputs []string) (tea.Model, tea.Cmd) {
+	if !m.target.Flake {
+		m.err = errNoFlakeToUpdate
+		return m, nil
+	}
+
+	a := updateAction(m.target.Dir, inputs)
+	m.pending = &a
 	return m, nil
 }
 

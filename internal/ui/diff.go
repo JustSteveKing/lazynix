@@ -8,10 +8,14 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/juststeveking/lazynix/internal/nix"
+	"github.com/juststeveking/lazynix/internal/theme"
 )
 
 var errCannotDeleteCurrent = errors.New(
 	"that is the running generation — nix-env will not delete it, and neither will this")
+
+var errNoFlakeToUpdate = errors.New(
+	"there is no flake here to update — a channel-based system has no inputs to move")
 
 var errGenerationCollected = errors.New(
 	"that generation's closure has been garbage collected — nothing left to diff")
@@ -99,6 +103,29 @@ func formatChange(c nix.Change) string {
 	return name + pad(truncate(versions, 34), 36) + signedBytes(c.SizeDelta)
 }
 
+// renderDiffLine styles one row of a diff. Shared by the diff pane and the
+// update preview, which show the same thing about different pairs of closures
+// and must not drift into looking different.
+func renderDiffLine(s theme.Styles, line diffLine) string {
+	if line.text == "" {
+		return ""
+	}
+
+	style, prefix := s.Normal, "  "
+	switch line.kind {
+	case diffHeading:
+		style, prefix = s.Subtle, ""
+	case diffAdded:
+		style, prefix = s.Added, "+ "
+	case diffRemoved:
+		style, prefix = s.Removed, "- "
+	case diffChanged:
+		style, prefix = s.Changed, "~ "
+	}
+
+	return style.Render(prefix + line.text)
+}
+
 // orDash renders a package with no parseable version. The splitter is a
 // heuristic (see nix.SplitNameVersion) and this is what it looks like when it
 // declines to guess — better than showing an empty column as if the version
@@ -161,28 +188,7 @@ func (m Model) viewDiff() string {
 	for i := offset; i < end; i++ {
 		line := m.diffLines[i]
 
-		var style = m.styles.Normal
-		prefix := "  "
-		switch line.kind {
-		case diffHeading:
-			style = m.styles.Subtle
-		case diffAdded:
-			style, prefix = m.styles.Added, "+ "
-		case diffRemoved:
-			style, prefix = m.styles.Removed, "- "
-		case diffChanged:
-			style, prefix = m.styles.Changed, "~ "
-		}
-
-		if line.text == "" {
-			b.WriteString("\n")
-			continue
-		}
-		if line.kind == diffHeading {
-			prefix = ""
-		}
-
-		b.WriteString(style.Render(prefix + line.text))
+		b.WriteString(renderDiffLine(m.styles, line))
 		b.WriteString("\n")
 	}
 
