@@ -99,11 +99,6 @@ func (m Model) handleGenerationsKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 
-	case key.Matches(msg, m.keys.Inputs):
-		m.pane = paneInputs
-		m.cursor = 0
-		return m, nil
-
 	case key.Matches(msg, m.keys.Diff):
 		return m.startDiff(false)
 
@@ -332,13 +327,16 @@ func (m Model) renderGeneration(i int, cursor bool) string {
 
 // listHeight is the rows available to the list after the header, help line and
 // error line have taken theirs.
+// listHeight is how many rows a list may draw.
+//
+// Derived from the frame's bodyHeight rather than counting the terminal down
+// itself. It used to do the latter, with its own tally of what the header and
+// footer took — and once the frame existed the two tallies disagreed, so lists
+// drew taller than the space the frame had allotted them and pushed the header
+// off the top of the terminal. One budget, one place.
+//
+// The two rows are the section's own title and column headings, which every
+// list draws above itself.
 func (m Model) listHeight() int {
-	reserved := 7 // header (3) + column titles (1) + help (1) + slack (2)
-	if m.err != nil {
-		reserved++
-	}
-	if m.showAll {
-		reserved += 3
-	}
-	return max(3, m.height-reserved)
+	return max(3, m.bodyHeight()-2)
 }

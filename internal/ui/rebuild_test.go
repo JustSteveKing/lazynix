@@ -29,7 +29,7 @@ func failedModel(t *testing.T) Model {
 
 	m := newTestModel(t, 100, 30)
 	m = send(t, m, targetMsg{target: flakeTarget()})
-	m.pane = paneRebuild
+	m.section, m.overlay = sectionRebuild, overlayNone
 	m = send(t, m, rebuildDoneMsg(nix.RebuildResult{
 		Kind:   nix.RebuildBuild,
 		Err:    context.DeadlineExceeded, // any non-nil error marks it failed
@@ -41,7 +41,7 @@ func failedModel(t *testing.T) Model {
 func TestRebuildPaneShowsCommandBeforeRunning(t *testing.T) {
 	m := newTestModel(t, 100, 30)
 	m = send(t, m, targetMsg{target: flakeTarget()})
-	m.pane = paneRebuild
+	m.section, m.overlay = sectionRebuild, overlayNone
 
 	out := m.View()
 	if !strings.Contains(out, "nixos-rebuild build") {
@@ -111,7 +111,7 @@ func TestOpenEditorDoesNothingOnSuccess(t *testing.T) {
 	if m.openFirstError() != nil {
 		t.Error("an editor was offered for a build that succeeded")
 	}
-	if !strings.Contains(func() string { m.pane = paneRebuild; return m.View() }(), "built") {
+	if !strings.Contains(func() string { m.section, m.overlay = sectionRebuild, overlayNone; return m.View() }(), "built") {
 		t.Error("success not reported")
 	}
 }
@@ -138,7 +138,7 @@ func TestRebuildLogIsCapped(t *testing.T) {
 func TestRebuildProgressRendering(t *testing.T) {
 	m := newTestModel(t, 100, 30)
 	m = send(t, m, targetMsg{target: flakeTarget()})
-	m.pane = paneRebuild
+	m.section, m.overlay = sectionRebuild, overlayNone
 	m.rebuildState = rebuildRunning
 
 	// Nothing to report yet: a cached rebuild must not render "0 of 0".
@@ -182,7 +182,7 @@ func TestRebuildProgressRendering(t *testing.T) {
 func TestRebuildPaneActivationsConfirm(t *testing.T) {
 	base := newTestModel(t, 100, 30)
 	base = send(t, base, targetMsg{target: flakeTarget()})
-	base.pane = paneRebuild
+	base.section, base.overlay = sectionRebuild, overlayNone
 
 	for _, tc := range []struct{ key, want string }{
 		{"S", "nixos-rebuild switch"},

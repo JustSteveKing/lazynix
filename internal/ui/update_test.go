@@ -18,7 +18,7 @@ func inputsModel(t *testing.T) Model {
 		{Name: "nixpkgs", Type: "github", Owner: "nixos", Repo: "nixpkgs", Rev: "aaaaaaaaaaaa"},
 		{Name: "stylix", Type: "github", Owner: "nix-community", Repo: "stylix", Rev: "bbbbbbbbbbbb"},
 	}))
-	m.pane = paneInputs
+	m.section, m.overlay = sectionInputs, overlayNone
 	return m
 }
 
@@ -68,7 +68,7 @@ func TestUpdateRefusedWithoutAFlake(t *testing.T) {
 	m := newTestModel(t, 100, 30)
 	m = send(t, m, targetMsg{target: nix.Target{Dir: "/etc/nixos", Flake: false}})
 	m = send(t, m, inputsMsg([]nix.Input{{Name: "nixpkgs"}}))
-	m.pane = paneInputs
+	m.section, m.overlay = sectionInputs, overlayNone
 
 	after := send(t, m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("u")})
 	if after.pending != nil {
@@ -83,7 +83,7 @@ func TestUpdateRefusedWithoutAFlake(t *testing.T) {
 // difference between this and running the update yourself.
 func TestPreviewRendersKeepOrRevert(t *testing.T) {
 	m := inputsModel(t)
-	m.pane = paneUpdate
+	m.overlay = overlayUpdate
 	m.update = updatePreview{
 		state:  updateReady,
 		inputs: []string{"nixpkgs"},
@@ -114,7 +114,7 @@ func TestPreviewRendersKeepOrRevert(t *testing.T) {
 // rather than building to discover an empty diff.
 func TestPreviewNoChange(t *testing.T) {
 	m := inputsModel(t)
-	m.pane = paneUpdate
+	m.overlay = overlayUpdate
 	m.update = updatePreview{state: updateNoChange, inputs: []string{"stylix"}}
 
 	out := m.View()
@@ -145,7 +145,7 @@ func TestPreviewWarnsAboutTheKernel(t *testing.T) {
 	}
 
 	m := inputsModel(t)
-	m.pane = paneUpdate
+	m.overlay = overlayUpdate
 	m.update = updatePreview{state: updateReady, diff: &d, diffLines: buildDiffLines(d)}
 
 	if out := m.View(); !strings.Contains(out, "needs a reboot") {

@@ -15,8 +15,8 @@ Output demo.gif
 
 Set Shell zsh
 Set FontSize 15
-Set Width 1080
-Set Height 460
+Set Width 1160
+Set Height 480
 Set Padding 18
 Set Theme "Catppuccin Mocha"
 Set TypingSpeed 45ms
@@ -61,14 +61,20 @@ Sleep 2s
 Escape
 Sleep 1s
 
-# Flake input ages, oldest first.
-Type "i"
+# Tab moves between sections; the sidebar shows each one's live state.
+Type "2"
 Sleep 2.5s
 Escape
 Sleep 800ms
 
+# The store: what is pinning it, and what a collection would free.
+Type "3"
+Sleep 2s
+Type "s"
+Sleep 6s
+
 # The rebuild pane, showing the exact command before anything runs.
-Type "R"
+Type "4"
 Sleep 2.5s
 Escape
 Sleep 800ms

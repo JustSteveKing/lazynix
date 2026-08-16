@@ -200,7 +200,7 @@ func (m Model) viewProgress() string {
 	// The current derivation, truncated hard. These are store paths and would
 	// otherwise wrap and break the layout below.
 	if p.Current != "" {
-		line += m.styles.Subtle.Render("\n  " + truncate(p.Current, max(20, m.width-4)))
+		line += m.styles.Subtle.Render("\n  " + truncate(p.Current, max(20, m.contentWidth()-2)))
 	}
 
 	return line
@@ -215,7 +215,7 @@ func (m Model) viewRebuild() string {
 	case m.targetErr != nil:
 		rows = append(rows,
 			m.styles.Error.Render("cannot work out which configuration to build"),
-			m.styles.Subtle.Render(wrap(m.targetErr.Error(), min(m.width-2, 90))))
+			m.styles.Subtle.Render(wrap(m.targetErr.Error(), min(m.contentWidth()-2, 90))))
 	case !m.target.Ready():
 		rows = append(rows, m.styles.Subtle.Render("resolving the flake…"))
 	default:
@@ -268,7 +268,7 @@ func (m Model) viewRebuild() string {
 	}
 
 	for _, line := range m.rebuildLog[start:] {
-		rows = append(rows, m.styles.Subtle.Render(truncate(line, max(10, m.width-2))))
+		rows = append(rows, m.styles.Subtle.Render(truncate(line, max(10, m.contentWidth()-2))))
 	}
 
 	return lipgloss.JoinVertical(lipgloss.Left, rows...)

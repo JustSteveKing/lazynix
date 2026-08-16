@@ -8,22 +8,13 @@ import (
 	"github.com/charmbracelet/bubbles/help"
 	"github.com/charmbracelet/bubbles/key"
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
 
 	"github.com/juststeveking/lazynix/internal/nix"
 	"github.com/juststeveking/lazynix/internal/theme"
 )
 
-type pane int
-
-const (
-	paneGenerations pane = iota
-	paneDiff
-	paneInputs
-	paneRebuild
-	paneUpdate
-	paneStore
-)
+// Sections and overlays live in layout.go — the navigation model is part of
+// the frame rather than of any one pane.
 
 // Model is the root Bubble Tea model. Panes are fields on it rather than
 // separate models, because they share the generation list and the boot state
@@ -38,7 +29,8 @@ type Model struct {
 
 	width, height int
 
-	pane pane
+	section section
+	overlay overlay
 
 	gens   []nix.Generation
 	boot   nix.BootState
@@ -287,7 +279,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.diffFrom, m.diffTo = msg.from, msg.to
 		m.diffLines = buildDiffLines(d)
 		m.diffCur, m.diffOff = 0, 0
-		m.pane = paneDiff
+		m.overlay = overlayDiff
 		m.loading = ""
 		return m, nil
 
@@ -387,34 +379,24 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case key.Matches(msg, m.keys.Back):
-		// Esc clears the error first, then leaves whichever pane is open. An
-		// error that could only be dismissed by quitting would be worse than
-		// the error.
-		if m.err != nil {
+		// esc peels one layer at a time: an error first, then an overlay, and
+		// only then does nothing. Clearing everything at once would mean losing
+		// a diff you were reading to dismiss a message you had already read.
+		switch {
+		case m.err != nil:
 			m.err = nil
-			return m, nil
+		case m.overlay != overlayNone:
+			m.overlay = overlayNone
 		}
-		m.pane = paneGenerations
 		return m, nil
 
-	case key.Matches(msg, m.keys.Rebuild):
-		m.pane = paneRebuild
-		return m, nil
+	case key.Matches(msg, m.keys.NextSection):
+		return m.gotoSection((m.section + 1) % sectionCount)
 
-	// `s` opens the store pane from anywhere — EXCEPT from the store pane
-	// itself, where it means "scan for reclaimable space". Two meanings for one
-	// key is fine when they cannot both apply, but only if this global handler
-	// stands aside; otherwise `s` in the store pane would re-enter the pane it
-	// is already in and the scan would be unreachable.
-	case key.Matches(msg, m.keys.Store) && m.pane != paneStore:
-		m.pane = paneStore
-		m.cursor = 0
-		if !m.rootsLoaded {
-			return m, loadRoots()
-		}
-		return m, m.sizeForRoot()
+	case key.Matches(msg, m.keys.PrevSection):
+		return m.gotoSection((m.section + sectionCount - 1) % sectionCount)
 
-	// The mutating actions are reachable from any pane, because the thing you
+	// The mutating actions are reachable from anywhere, because the thing you
 	// want to roll back is rarely the thing you are currently looking at.
 	case key.Matches(msg, m.keys.Rollback):
 		a := rollbackAction()
@@ -427,19 +409,56 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 
-	switch m.pane {
-	case paneGenerations:
-		return m.handleGenerationsKey(msg)
-	case paneDiff:
+	// 1-4 jump straight to a section. Handled here rather than as bindings so
+	// the digits stay in step with sectionCount rather than being listed twice.
+	if len(msg.Runes) == 1 && msg.Runes[0] >= '1' && msg.Runes[0] <= '9' {
+		if n := section(msg.Runes[0] - '1'); n < sectionCount {
+			return m.gotoSection(n)
+		}
+	}
+
+	// An overlay owns the keyboard within its section — a diff scrolls with the
+	// same keys the list under it would.
+	switch m.overlay {
+	case overlayDiff:
 		return m.handleDiffKey(msg)
-	case paneInputs:
-		return m.handleInputsKey(msg)
-	case paneRebuild:
-		return m.handleRebuildKey(msg)
-	case paneUpdate:
+	case overlayUpdate:
 		return m.handleUpdateKey(msg)
-	case paneStore:
+	}
+
+	switch m.section {
+	case sectionGenerations:
+		return m.handleGenerationsKey(msg)
+	case sectionInputs:
+		return m.handleInputsKey(msg)
+	case sectionRebuild:
+		return m.handleRebuildKey(msg)
+	case sectionStore:
 		return m.handleStoreKey(msg)
+	}
+	return m, nil
+}
+
+// gotoSection moves to a section, resetting the cursor and loading whatever
+// that section needs the first time it is opened.
+//
+// The cursor is shared between sections rather than remembered per-section.
+// That is deliberate: a cursor at row 40 of the generation list would point at
+// nothing in a four-entry input list, and silently clamping it is more
+// confusing than starting at the top.
+func (m Model) gotoSection(s section) (tea.Model, tea.Cmd) {
+	m.section = s
+	m.overlay = overlayNone
+	m.cursor = 0
+
+	switch s {
+	case sectionGenerations:
+		return m, m.sizeForCursor()
+	case sectionStore:
+		if !m.rootsLoaded {
+			return m, loadRoots()
+		}
+		return m, m.sizeForRoot()
 	}
 	return m, nil
 }
@@ -451,51 +470,49 @@ func (m Model) View() string {
 		return "" // pre-first-resize; painting now would render at zero width
 	}
 
-	// A confirmation replaces the pane rather than overlaying it. There is
-	// nothing to be gained from reading the generation list while deciding
-	// whether to delete one, and an overlay that obscures half a table is
-	// worse than a screen that says one thing.
+	return m.frame(m.viewDetail())
+}
+
+// viewDetail renders whatever the right-hand side is currently showing: a
+// confirmation, an overlay, or the section's own view.
+//
+// The confirmation now sits INSIDE the frame rather than replacing the screen.
+// It used to take over entirely, on the reasoning that there was nothing to be
+// gained from reading a list while deciding whether to delete from it — but
+// with a sidebar the frame is the thing that tells you where you are, and
+// losing it for a yes/no question makes the dialog feel like a different
+// program.
+func (m Model) viewDetail() string {
 	if m.pending != nil {
-		return lipgloss.JoinVertical(lipgloss.Left,
-			m.viewHeader(),
-			m.viewConfirm(),
-			"",
-			m.help.ShortHelpView(m.keys.confirmHelp()),
-		)
+		return m.viewConfirm()
 	}
 
-	var body string
-	switch m.pane {
-	case paneDiff:
-		body = m.viewDiff()
-	case paneInputs:
-		body = m.viewInputs()
-	case paneRebuild:
-		body = m.viewRebuild()
-	case paneUpdate:
-		body = m.viewUpdate()
-	case paneStore:
-		body = m.viewStore()
-	default:
-		body = m.viewGenerations()
+	switch m.overlay {
+	case overlayDiff:
+		return m.viewDiff()
+	case overlayUpdate:
+		return m.viewUpdate()
 	}
 
-	parts := []string{m.viewHeader(), body}
-
-	if m.err != nil {
-		parts = append(parts, m.styles.Error.Render("error: "+m.err.Error())+
-			m.styles.Help.Render("  (esc to dismiss)"))
+	switch m.section {
+	case sectionInputs:
+		return m.viewInputs()
+	case sectionRebuild:
+		return m.viewRebuild()
+	case sectionStore:
+		return m.viewStore()
 	}
-
-	parts = append(parts, m.viewHelp())
-	return lipgloss.JoinVertical(lipgloss.Left, parts...)
+	return m.viewGenerations()
 }
 
 func (m Model) viewHelp() string {
+	if m.pending != nil {
+		return m.help.ShortHelpView(m.keys.confirmHelp())
+	}
 	if m.showAll {
 		return m.help.FullHelpView(m.keys.FullHelp())
 	}
-	return m.help.ShortHelpView(m.keys.shortHelpFor(m.pane))
+	return m.help.ShortHelpView(m.keys.shortHelpFor(m.section, m.overlay))
 }
 
 // itoa avoids pulling strconv into every file for one call.

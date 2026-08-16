@@ -15,15 +15,17 @@ type KeyMap struct {
 	DiffCurrent key.Binding
 	Mark        key.Binding
 
-	Inputs  key.Binding
-	Rebuild key.Binding
-	Back    key.Binding
+	// Navigation between sections. Tab is the discoverable one; the digits are
+	// for when you know where you are going.
+	NextSection key.Binding
+	PrevSection key.Binding
+
+	Back key.Binding
 
 	// Updating an input. Lower-case for the selected one, upper-case for all
 	// of them — the same shape as the generation actions, where the wider
 	// blast radius gets the shift.
-	Store key.Binding
-	Scan  key.Binding
+	Scan key.Binding
 
 	UpdateOne key.Binding
 	UpdateAll key.Binding
@@ -87,23 +89,19 @@ func DefaultKeyMap() KeyMap {
 			key.WithHelp("space", "mark for diff"),
 		),
 
-		Inputs: key.NewBinding(
-			key.WithKeys("i"),
-			key.WithHelp("i", "flake inputs"),
+		NextSection: key.NewBinding(
+			key.WithKeys("tab"),
+			key.WithHelp("tab", "section"),
 		),
-		Rebuild: key.NewBinding(
-			key.WithKeys("R"),
-			key.WithHelp("R", "rebuild pane"),
+		PrevSection: key.NewBinding(
+			key.WithKeys("shift+tab"),
+			key.WithHelp("S-tab", "back a section"),
 		),
 		Back: key.NewBinding(
 			key.WithKeys("esc"),
 			key.WithHelp("esc", "back"),
 		),
 
-		Store: key.NewBinding(
-			key.WithKeys("s"),
-			key.WithHelp("s", "store"),
-		),
 		// `s` again inside the store pane, where it is the only thing `s`
 		// could sensibly mean.
 		Scan: key.NewBinding(
@@ -188,46 +186,51 @@ func DefaultKeyMap() KeyMap {
 	}
 }
 
-// ShortHelp is the one-line footer for the generations pane, and the value
-// bubbles' help.Model expects when it is given the KeyMap directly.
+// ShortHelp is what bubbles' help.Model expects when given the KeyMap
+// directly. shortHelpFor is what the footer actually uses.
 func (k KeyMap) ShortHelp() []key.Binding {
-	return []key.Binding{k.Up, k.Down, k.Diff, k.Rollback, k.Rebuild, k.Help, k.Quit}
+	return []key.Binding{k.NextSection, k.Up, k.Down, k.Help, k.Quit}
 }
 
-// shortHelpFor narrows the footer to the keys that do something in the pane
-// being looked at.
+// shortHelpFor narrows the footer to the keys that do something where you are.
 //
-// A static footer is worse than it sounds: the rebuild pane was advertising
+// A static footer is worse than it sounds: the rebuild section was advertising
 // "enter diff vs previous", which does nothing there, while not mentioning `b`
 // or `e`, which are the only two keys that do. Listing keys that are inert
 // where they are shown trains people to ignore the footer.
-func (k KeyMap) shortHelpFor(p pane) []key.Binding {
-	switch p {
-	case paneDiff:
+//
+// Tab leads everywhere, because moving between sections is the one thing that
+// works identically no matter what is on screen.
+func (k KeyMap) shortHelpFor(s section, o overlay) []key.Binding {
+	switch o {
+	case overlayDiff:
 		return []key.Binding{k.Up, k.Down, k.Top, k.Bottom, k.Back, k.Help, k.Quit}
-	case paneInputs:
-		return []key.Binding{k.Up, k.Down, k.UpdateOne, k.UpdateAll, k.Back, k.Quit}
-	case paneStore:
-		return []key.Binding{k.Up, k.Down, k.Scan, k.GC, k.Back, k.Quit}
-	case paneUpdate:
+	case overlayUpdate:
 		return []key.Binding{k.Up, k.Down, k.Confirm, k.Deny, k.Cancel, k.Quit}
-	case paneRebuild:
-		return []key.Binding{k.Build, k.RebuildSwitch, k.BootDefault, k.Cancel, k.OpenEditor, k.Back, k.Quit}
+	}
+
+	switch s {
+	case sectionInputs:
+		return []key.Binding{k.NextSection, k.Up, k.Down, k.UpdateOne, k.UpdateAll, k.Help, k.Quit}
+	case sectionStore:
+		return []key.Binding{k.NextSection, k.Up, k.Down, k.Scan, k.GC, k.Help, k.Quit}
+	case sectionRebuild:
+		return []key.Binding{k.NextSection, k.Build, k.RebuildSwitch, k.BootDefault, k.OpenEditor, k.Help, k.Quit}
 	default:
-		return k.ShortHelp()
+		return []key.Binding{k.NextSection, k.Up, k.Down, k.Diff, k.Rollback, k.Help, k.Quit}
 	}
 }
 
 // FullHelp is the expanded view behind '?'.
 func (k KeyMap) FullHelp() [][]key.Binding {
 	return [][]key.Binding{
+		{k.NextSection, k.PrevSection, k.Back},
 		{k.Up, k.Down, k.Top, k.Bottom},
 		{k.Diff, k.DiffCurrent, k.Mark},
 		{k.Rollback, k.SwitchTo, k.Delete, k.GC},
 		{k.Build, k.RebuildSwitch, k.BootDefault, k.Cancel, k.OpenEditor},
-		{k.UpdateOne, k.UpdateAll},
-		{k.Inputs, k.Rebuild, k.Store, k.Scan},
-		{k.Back, k.Help, k.Quit},
+		{k.UpdateOne, k.UpdateAll, k.Scan},
+		{k.Help, k.Quit},
 	}
 }
 

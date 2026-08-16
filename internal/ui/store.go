@@ -201,7 +201,7 @@ func (m Model) viewStore() string {
 		pad("  kind", 16) + pad("closure", 12) + "root"))
 	b.WriteString("\n")
 
-	visible := max(3, m.listHeight()-3)
+	visible := max(3, m.listHeight()-4)
 	offset := 0
 	if m.cursor >= visible {
 		offset = m.cursor - visible + 1
@@ -254,7 +254,7 @@ func (m Model) renderRoot(i int, cursor bool) string {
 		style = m.styles.Selected
 	}
 
-	name := truncate(r.Name(), max(20, m.width-32))
+	name := truncate(r.Name(), max(20, m.contentWidth()-28))
 
 	return "  " + kindStyle.Render(pad(r.Kind.String(), 14)) +
 		style.Render(pad(size, 12)+name)
@@ -265,6 +265,5 @@ func (m Model) renderRoot(i int, cursor bool) string {
 // not.
 func (m Model) viewStoreNote() string {
 	return m.styles.Subtle.Render(
-		"  closure sizes overlap heavily — six generations share nearly everything, " +
-			"so they do not sum to the store")
+		truncate("  closure sizes overlap — they do not sum to the store", m.contentWidth()))
 }

@@ -21,10 +21,6 @@ func (m Model) handleInputsKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.cursor = 0
 	case key.Matches(msg, m.keys.Bottom):
 		m.cursor = max(0, len(m.inputs)-1)
-	case key.Matches(msg, m.keys.Inputs):
-		m.pane = paneGenerations
-		m.cursor = 0
-
 	case key.Matches(msg, m.keys.UpdateOne):
 		if m.cursor < len(m.inputs) {
 			return m.confirmUpdate([]string{m.inputs[m.cursor].Name})

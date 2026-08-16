@@ -114,7 +114,7 @@ func (m Model) startUpdate(inputs []string) (tea.Model, tea.Cmd) {
 		events:   events,
 		cancel:   cancel,
 	}
-	m.pane = paneUpdate
+	m.overlay = overlayUpdate
 
 	dir := m.target.Dir
 	run := func() tea.Msg {
@@ -254,7 +254,7 @@ func (m Model) handleUpdateMsg(msg tea.Msg) (Model, tea.Cmd, bool) {
 
 	case revertedMsg:
 		m.update = updatePreview{}
-		m.pane = paneInputs
+		m.section, m.overlay = sectionInputs, overlayNone
 		if msg.err != nil {
 			m.err = msg.err
 		}
@@ -275,7 +275,7 @@ func (m Model) handleUpdateKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case updateNoChange:
 		if key.Matches(msg, m.keys.Back) || key.Matches(msg, m.keys.Deny) {
 			m.update = updatePreview{}
-			m.pane = paneInputs
+			m.section, m.overlay = sectionInputs, overlayNone
 		}
 		return m, nil
 	}
@@ -285,7 +285,7 @@ func (m Model) handleUpdateKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	// so "keep" means only that the next rebuild will use it.
 	case key.Matches(msg, m.keys.Confirm):
 		m.update = updatePreview{}
-		m.pane = paneInputs
+		m.section, m.overlay = sectionInputs, overlayNone
 		return m, loadInputs(m.target.Dir)
 
 	// Revert: put the old lock bytes back. A complete undo.
@@ -340,9 +340,9 @@ func (m Model) viewUpdate() string {
 		if u.err != nil {
 			rows = append(rows,
 				m.styles.Error.Render("failed"),
-				m.styles.Subtle.Render(wrap(nix.FirstError(u.err.Error()), min(m.width-2, 90))))
+				m.styles.Subtle.Render(wrap(nix.FirstError(u.err.Error()), min(m.contentWidth()-2, 90))))
 			if nix.FirstError(u.err.Error()) == "" {
-				rows[len(rows)-1] = m.styles.Subtle.Render(wrap(u.err.Error(), min(m.width-2, 90)))
+				rows[len(rows)-1] = m.styles.Subtle.Render(wrap(u.err.Error(), min(m.contentWidth()-2, 90)))
 			}
 			rows = append(rows, "",
 				m.styles.Normal.Render("  the lock was changed. ")+
@@ -411,7 +411,7 @@ func (m Model) viewUpdateProgress() string {
 
 	line := m.styles.Normal.Render("  " + strings.Join(parts, "  ·  "))
 	if p.Current != "" {
-		line += m.styles.Subtle.Render("\n  " + truncate(p.Current, max(20, m.width-4)))
+		line += m.styles.Subtle.Render("\n  " + truncate(p.Current, max(20, m.contentWidth()-2)))
 	}
 	return line
 }

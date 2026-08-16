@@ -200,7 +200,7 @@ func (m Model) viewConfirm() string {
 	rows := []string{
 		"",
 		title,
-		m.styles.Subtle.Render(wrap(a.detail, min(m.width-4, 76))),
+		m.styles.Subtle.Render(wrap(a.detail, min(m.contentWidth()-2, 76))),
 		"",
 	}
 

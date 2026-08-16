@@ -189,7 +189,7 @@ func TestRenderInputs(t *testing.T) {
 		t.Skip("no flake.lock to render")
 	}
 
-	m.pane = paneInputs
+	m.section, m.overlay = sectionInputs, overlayNone
 	out := m.View()
 
 	if !strings.Contains(out, "flake inputs") {
@@ -229,7 +229,7 @@ func TestRenderDiff(t *testing.T) {
 		to:   "current",
 	})
 
-	if m.pane != paneDiff {
+	if m.overlay != overlayDiff {
 		t.Fatal("a diff message did not switch to the diff pane")
 	}
 

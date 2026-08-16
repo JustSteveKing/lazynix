@@ -60,7 +60,7 @@ func TestConfirmationCapturesTheKeyboard(t *testing.T) {
 		if next.pending == nil {
 			t.Errorf("%q dismissed the confirmation", k)
 		}
-		if next.pane != m.pane {
+		if next.section != m.section {
 			t.Errorf("%q changed pane from behind the confirmation", k)
 		}
 	}

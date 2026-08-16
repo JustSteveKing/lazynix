@@ -38,16 +38,36 @@ are, which is enough for the list and the diff.
 `NO_COLOR` is honoured. Bold is kept — the spec is about colour, and the ●/○
 markers and `+`/`-`/`~` prefixes carry the same information without either.
 
+## Getting around
+
+A permanent sidebar lists every section with its live state, so the shape of
+the machine is visible without opening anything:
+
+```
+▸ Generations 6     │  gen   when          age   kernel   commit     size
+  Inputs      28    │● 85    16 Aug 10:31  4h    7.1.6    fc4c05665c 18 GiB
+  Store       4.1G  │  84    16 Aug 03:59  11h   7.1.6    —          18 GiB
+  Rebuild           │  83    14 Aug 03:50  2d    7.1.6    —          …
+```
+
+`tab` and `shift-tab` cycle sections; `1`–`4` jump straight to one. Below 84
+columns the sidebar is dropped and the detail takes the full width.
+
+Diffs and update previews are **overlays inside a section** rather than
+sections of their own — a diff belongs to the generation you opened it from, so
+`esc` closes it and leaves you where you were rather than somewhere you never
+went.
+
 | key | |
 |---|---|
+| `tab` / `shift-tab` | next / previous section |
+| `1`–`4` | jump to a section |
 | `↑`/`k`, `↓`/`j` | move |
 | `g`, `G` | top, bottom |
 | `enter` | diff against the previous generation |
 | `d` | diff against the current system |
 | `space` | mark a generation, then `enter` to diff the two |
-| `i` | flake inputs |
-| `R` | rebuild pane |
-| `esc` | back, or dismiss an error |
+| `esc` | close an overlay, or dismiss an error |
 | `?` | full help |
 | `q` | quit |
 
@@ -125,7 +145,7 @@ at something you may be about to throw away.
 
 ## The store
 
-`s` opens the store pane. A nix store only grows until something lets go, so
+The **Store** section (`3`, or tab to it). A nix store only grows until something lets go, so
 "why is this 23 gigabytes" is really "what are the roots and what do they pin".
 
 ```
@@ -147,7 +167,7 @@ written for, 648 of 666 roots are held by running processes, which are neither
 removable nor interesting. What is left is usually a forgotten `result` symlink
 and a handful of direnv shells pinning whole flake inputs.
 
-`s` again scans for reclaimable space. That is a separate action rather than
+`s` scans for reclaimable space. That is a separate action rather than
 something the pane does on open, because it takes the better part of ten
 seconds: two to enumerate the dead paths and the rest to size them.
 

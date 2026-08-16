@@ -7,62 +7,96 @@ import (
 )
 
 // The footer must only advertise keys that do something where they are shown.
-// A pane listing an inert binding trains people to stop reading the footer,
+// A section listing an inert binding trains people to stop reading the footer,
 // which is the only discovery surface a TUI has.
-func TestShortHelpMatchesThePane(t *testing.T) {
+func TestShortHelpMatchesTheSection(t *testing.T) {
 	k := DefaultKeyMap()
 
 	for _, tc := range []struct {
-		pane    pane
+		name    string
+		section section
+		overlay overlay
 		want    []key.Binding
 		notWant []key.Binding
 	}{
 		{
-			pane:    paneRebuild,
-			want:    []key.Binding{k.Build, k.OpenEditor},
-			notWant: []key.Binding{k.Diff, k.DiffCurrent, k.Mark},
-		},
-		{
-			pane:    paneDiff,
-			want:    []key.Binding{k.Up, k.Down, k.Back},
-			notWant: []key.Binding{k.Build, k.Diff},
-		},
-		{
-			// The inputs pane advertises what you came here to do — update —
-			// rather than `i`, which merely toggles back and which `esc`
-			// already covers.
-			pane:    paneInputs,
-			want:    []key.Binding{k.UpdateOne, k.UpdateAll, k.Back},
-			notWant: []key.Binding{k.Build, k.DiffCurrent},
-		},
-		{
-			pane:    paneUpdate,
-			want:    []key.Binding{k.Confirm, k.Deny},
-			notWant: []key.Binding{k.Diff, k.Build, k.UpdateAll},
-		},
-		{
-			pane:    paneGenerations,
+			name:    "generations",
+			section: sectionGenerations,
 			want:    []key.Binding{k.Diff, k.Rollback},
-			notWant: []key.Binding{k.Build, k.OpenEditor},
+			notWant: []key.Binding{k.Build, k.OpenEditor, k.Scan},
+		},
+		{
+			name:    "inputs",
+			section: sectionInputs,
+			want:    []key.Binding{k.UpdateOne, k.UpdateAll},
+			notWant: []key.Binding{k.Build, k.DiffCurrent, k.Scan},
+		},
+		{
+			name:    "store",
+			section: sectionStore,
+			want:    []key.Binding{k.Scan, k.GC},
+			notWant: []key.Binding{k.Build, k.Diff, k.UpdateAll},
+		},
+		{
+			name:    "rebuild",
+			section: sectionRebuild,
+			want:    []key.Binding{k.Build, k.OpenEditor},
+			notWant: []key.Binding{k.Diff, k.DiffCurrent, k.Scan},
+		},
+		{
+			name:    "diff overlay",
+			section: sectionGenerations,
+			overlay: overlayDiff,
+			want:    []key.Binding{k.Up, k.Down, k.Back},
+			notWant: []key.Binding{k.Build, k.Diff, k.Rollback},
+		},
+		{
+			name:    "update overlay",
+			section: sectionInputs,
+			overlay: overlayUpdate,
+			want:    []key.Binding{k.Confirm, k.Deny},
+			notWant: []key.Binding{k.Build, k.UpdateAll, k.Diff},
 		},
 	} {
-		got := k.shortHelpFor(tc.pane)
+		got := k.shortHelpFor(tc.section, tc.overlay)
 
 		for _, w := range tc.want {
 			if !containsBinding(got, w) {
-				t.Errorf("pane %d footer is missing %q", tc.pane, w.Help().Key)
+				t.Errorf("%s footer is missing %q", tc.name, w.Help().Key)
 			}
 		}
 		for _, n := range tc.notWant {
 			if containsBinding(got, n) {
-				t.Errorf("pane %d footer advertises %q, which does nothing there",
-					tc.pane, n.Help().Key)
+				t.Errorf("%s footer advertises %q, which does nothing there",
+					tc.name, n.Help().Key)
 			}
 		}
 
-		// Quit must be reachable from everywhere, and documented everywhere.
+		// Quit must be reachable and documented from everywhere.
 		if !containsBinding(got, k.Quit) {
-			t.Errorf("pane %d footer does not mention quit", tc.pane)
+			t.Errorf("%s footer does not mention quit", tc.name)
+		}
+	}
+}
+
+// Tab is the one key that works identically no matter what is on screen, so
+// every section footer leads with it. The overlays are the exception: while a
+// diff or an update preview is open, esc and keep-or-revert are what to press.
+func TestTabIsAdvertisedInEverySection(t *testing.T) {
+	k := DefaultKeyMap()
+
+	for s := section(0); s < sectionCount; s++ {
+		if !containsBinding(k.shortHelpFor(s, overlayNone), k.NextSection) {
+			t.Errorf("%v footer does not mention tab", s)
+		}
+	}
+}
+
+// Every section must have a name, since the sidebar renders one for each.
+func TestEverySectionIsNamed(t *testing.T) {
+	for s := section(0); s < sectionCount; s++ {
+		if s.String() == "" {
+			t.Errorf("section %d has no name", s)
 		}
 	}
 }
