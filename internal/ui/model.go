@@ -22,6 +22,7 @@ const (
 	paneInputs
 	paneRebuild
 	paneUpdate
+	paneStore
 )
 
 // Model is the root Bubble Tea model. Panes are fields on it rather than
@@ -84,6 +85,14 @@ type Model struct {
 	rebuildResult   *nix.RebuildResult
 	rebuildOffset   int
 	rebuildFollow   bool
+
+	// The store pane: GC roots, what they pin, and what a collection would
+	// free. Sizes are per-root and measured on selection.
+	roots       []nix.Root
+	rootsLoaded bool
+	rootSizes   map[string]int64
+	reclaimable *nix.Reclaimable
+	scanning    bool
 
 	// update is the flake-update preview: update the lock, build without
 	// activating, diff against the running system, then keep or revert.
@@ -336,6 +345,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if next, cmd, handled := m.handleUpdateMsg(msg); handled {
 		return next, cmd
 	}
+	if next, cmd, handled := m.handleStoreMsg(msg); handled {
+		return next, cmd
+	}
 
 	return m, nil
 }
@@ -389,6 +401,19 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.pane = paneRebuild
 		return m, nil
 
+	// `s` opens the store pane from anywhere — EXCEPT from the store pane
+	// itself, where it means "scan for reclaimable space". Two meanings for one
+	// key is fine when they cannot both apply, but only if this global handler
+	// stands aside; otherwise `s` in the store pane would re-enter the pane it
+	// is already in and the scan would be unreachable.
+	case key.Matches(msg, m.keys.Store) && m.pane != paneStore:
+		m.pane = paneStore
+		m.cursor = 0
+		if !m.rootsLoaded {
+			return m, loadRoots()
+		}
+		return m, m.sizeForRoot()
+
 	// The mutating actions are reachable from any pane, because the thing you
 	// want to roll back is rarely the thing you are currently looking at.
 	case key.Matches(msg, m.keys.Rollback):
@@ -413,6 +438,8 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m.handleRebuildKey(msg)
 	case paneUpdate:
 		return m.handleUpdateKey(msg)
+	case paneStore:
+		return m.handleStoreKey(msg)
 	}
 	return m, nil
 }
@@ -447,6 +474,8 @@ func (m Model) View() string {
 		body = m.viewRebuild()
 	case paneUpdate:
 		body = m.viewUpdate()
+	case paneStore:
+		body = m.viewStore()
 	default:
 		body = m.viewGenerations()
 	}

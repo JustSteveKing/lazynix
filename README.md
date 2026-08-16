@@ -123,6 +123,39 @@ The preview builds with `nix build --no-link --print-out-paths` rather than
 `nixos-rebuild build`, so no `result` symlink is left in a config repo pointing
 at something you may be about to throw away.
 
+## The store
+
+`s` opens the store pane. A nix store only grows until something lets go, so
+"why is this 23 gigabytes" is really "what are the roots and what do they pin".
+
+```
+store  666 roots  ·  648 held by running processes  ·  7 you could remove
+  4.2 GiB in 1532 dead paths — X collects it
+
+  kind          closure     root
+  dev shell     925 MiB     /home/steve/brain/.repos/forum/.direnv/flake-profile-…
+  dev shell     202 MiB     /home/steve/brain/.repos/forum/.direnv/flake-inputs/…
+  build result  …           /home/steve/brain/.repos/rig/result
+  running       …           /run/current-system
+  generation    …           /nix/var/nix/profiles/system-80-link
+```
+
+`nix-store --gc --print-roots` answers the same question with six hundred lines,
+no sizes, and no indication of which ones you could act on. Roots are
+categorised and the actionable kinds sort first — on the machine this was
+written for, 648 of 666 roots are held by running processes, which are neither
+removable nor interesting. What is left is usually a forgotten `result` symlink
+and a handful of direnv shells pinning whole flake inputs.
+
+`s` again scans for reclaimable space. That is a separate action rather than
+something the pane does on open, because it takes the better part of ten
+seconds: two to enumerate the dead paths and the rest to size them.
+
+**Closure sizes do not add up.** Six generations share nearly everything, so
+summing them gives a number several times the size of the store. Each one
+answers "how much would exist if only this root did" — a useful per-root
+question and a meaningless total. The pane says so under the list.
+
 ## What it does that the built-in tools don't
 
 **Answers the reboot question honestly.** `switch` activates almost everything
@@ -302,10 +335,16 @@ garbage collection, `build`/`switch`/`boot` from the rebuild pane, live build
 progress, error extraction with structured positions, non-flake (channel)
 systems, profiles other than the system one, specialisations, and `NO_COLOR`.
 
-Aimed at being a complete nix manager in the way lazydocker is a docker
-manager. The pane still missing for that is the **store**: what is taking up
-space, which GC roots are holding it, and `nix why-depends` to answer why
-something is in a closure at all.
+Plus the store pane: GC roots, what they pin, and what a collection would free.
+
+Not done: `nix why-depends` from the store pane, to answer why something is in
+a closure at all — the argv is there (`nix.WhyDependsArgs`) but nothing calls
+it. The race detector has still never run against the shared log parser in
+`internal/nix/stream.go`, because `-race` requires cgo and everything here
+builds with `CGO_ENABLED=0`. Also missing: per-generation closure sizes
+computed in the background rather than on selection, `test` alongside `switch`
+and `boot`, a filter on the diff pane, and a recover that restores the terminal
+if `Update` ever panics.
 
 Not done: the race detector has never run against the two goroutines in
 `nix.Rebuild`, because `-race` requires cgo and everything here builds with

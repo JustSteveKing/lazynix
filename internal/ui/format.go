@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"time"
+	"unicode/utf8"
 )
 
 // humanBytes renders a size the way a person reads it. Binary units, because
@@ -92,24 +93,39 @@ func shortDate(t time.Time) string {
 	return t.Format("2 Jan 15:04")
 }
 
+// COLUMNS ARE COUNTED IN RUNES, NOT BYTES.
+//
+// len() counts bytes, and the characters these columns are full of are not one
+// byte each: `…` and `—` are three apiece, `·` is two. Padding a field
+// containing one to a byte width leaves it two columns short, which is exactly
+// what the store pane's size column looked like — every unmeasured row sitting
+// two characters left of every measured one.
+//
+// Rune counting is right for the characters actually used here. It is not a
+// general display-width function: a CJK character or an emoji occupies two
+// columns and counts as one rune, so a column that could contain either would
+// need something like go-runewidth. None does.
+
 // truncate cuts a string to width, marking the cut so a clipped value is never
 // mistaken for a complete one.
 func truncate(s string, width int) string {
 	if width <= 0 {
 		return ""
 	}
-	if len(s) <= width {
+	if utf8.RuneCountInString(s) <= width {
 		return s
 	}
 	if width == 1 {
 		return "…"
 	}
-	return s[:width-1] + "…"
+
+	runes := []rune(s)
+	return string(runes[:width-1]) + "…"
 }
 
 // pad right-fills to width for column alignment.
 func pad(s string, width int) string {
-	for len(s) < width {
+	for n := utf8.RuneCountInString(s); n < width; n++ {
 		s += " "
 	}
 	return s

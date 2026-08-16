@@ -22,6 +22,9 @@ type KeyMap struct {
 	// Updating an input. Lower-case for the selected one, upper-case for all
 	// of them — the same shape as the generation actions, where the wider
 	// blast radius gets the shift.
+	Store key.Binding
+	Scan  key.Binding
+
 	UpdateOne key.Binding
 	UpdateAll key.Binding
 
@@ -95,6 +98,17 @@ func DefaultKeyMap() KeyMap {
 		Back: key.NewBinding(
 			key.WithKeys("esc"),
 			key.WithHelp("esc", "back"),
+		),
+
+		Store: key.NewBinding(
+			key.WithKeys("s"),
+			key.WithHelp("s", "store"),
+		),
+		// `s` again inside the store pane, where it is the only thing `s`
+		// could sensibly mean.
+		Scan: key.NewBinding(
+			key.WithKeys("s"),
+			key.WithHelp("s", "scan reclaimable"),
 		),
 
 		UpdateOne: key.NewBinding(
@@ -193,6 +207,8 @@ func (k KeyMap) shortHelpFor(p pane) []key.Binding {
 		return []key.Binding{k.Up, k.Down, k.Top, k.Bottom, k.Back, k.Help, k.Quit}
 	case paneInputs:
 		return []key.Binding{k.Up, k.Down, k.UpdateOne, k.UpdateAll, k.Back, k.Quit}
+	case paneStore:
+		return []key.Binding{k.Up, k.Down, k.Scan, k.GC, k.Back, k.Quit}
 	case paneUpdate:
 		return []key.Binding{k.Up, k.Down, k.Confirm, k.Deny, k.Cancel, k.Quit}
 	case paneRebuild:
@@ -210,7 +226,8 @@ func (k KeyMap) FullHelp() [][]key.Binding {
 		{k.Rollback, k.SwitchTo, k.Delete, k.GC},
 		{k.Build, k.RebuildSwitch, k.BootDefault, k.Cancel, k.OpenEditor},
 		{k.UpdateOne, k.UpdateAll},
-		{k.Inputs, k.Rebuild, k.Back, k.Help, k.Quit},
+		{k.Inputs, k.Rebuild, k.Store, k.Scan},
+		{k.Back, k.Help, k.Quit},
 	}
 }
 
