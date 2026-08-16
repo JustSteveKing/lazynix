@@ -26,16 +26,26 @@
             delve # dlv, the debugger
             golangci-lint
             just
+
+            # For `just race` ONLY. Nothing here needs a C compiler to build —
+            # but Go's race detector is implemented in C and cannot run without
+            # one, and this codebase has genuinely concurrent code worth
+            # checking: internal/nix/stream.go drains two pipes into one shared
+            # log parser.
+            #
+            # An earlier version of this comment argued that adding gcc was the
+            # wrong fix. That was right about the BUILD and wrong about the
+            # detector; both are true at once, which is why gcc is here and
+            # CGO_ENABLED is still off by default.
+            gcc
           ];
 
-          # There is no gcc in this shell and nothing here needs one, but the Go
-          # toolchain still tries to build runtime/cgo and fails with
-          # `cgo: C compiler "gcc" not found` before reaching any of this code.
-          # golangci-lint fails differently and more confusingly, reporting that
-          # it cannot typecheck os/user.
-          #
-          # Adding gcc would work too and is the wrong fix: it would pull a
-          # compiler into the shell to satisfy a dependency that does not exist.
+          # Off by default. The toolchain tries to build runtime/cgo otherwise
+          # and, on a machine without gcc, fails with
+          # `cgo: C compiler "gcc" not found` before reaching any of this code —
+          # while golangci-lint fails differently and more confusingly, saying
+          # it cannot typecheck os/user. `just race` turns it back on for the
+          # one command that needs it.
           CGO_ENABLED = "0";
         };
       });

@@ -53,8 +53,19 @@ fmt:
 vet:
     go vet ./...
 
+# The race detector is written in C, so it is the one thing here that needs
+# cgo — and therefore gcc, which the devShell carries for exactly this.
+#
+# Worth running after touching anything in internal/nix/stream.go, which drains
+# two pipes into one shared log parser and is the only genuinely concurrent
+# code in the tool.
+
+# Run the suite under the race detector.
+race:
+    CGO_ENABLED=1 go test -race ./... -timeout 15m
+
 # Everything CI runs.
-check: fmt vet lint test
+check: fmt vet lint test race
 
 # Install to $GOPATH/bin, which dev.nix already puts on PATH.
 install:

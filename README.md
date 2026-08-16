@@ -402,7 +402,7 @@ computed in the background rather than on selection, `test` alongside `switch`
 and `boot`, a filter on the diff pane, and a recover that restores the terminal
 if `Update` ever panics.
 
-Not done: the race detector has never run against the two goroutines in
+Not done: 
 `nix.Rebuild`, because `-race` requires cgo and everything here builds with
 `CGO_ENABLED=0`. Also missing: per-generation closure sizes computed in the
 background rather than on selection, `test` alongside `switch` and `boot`, a

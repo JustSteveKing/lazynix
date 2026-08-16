@@ -1,6 +1,7 @@
 package nix
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -71,7 +72,7 @@ func TestIsFlake(t *testing.T) {
 func TestDiscoverTargetOnAChannelSystem(t *testing.T) {
 	dir := t.TempDir()
 
-	target, err := DiscoverTarget(t.Context(), dir)
+	target, err := DiscoverTarget(context.Background(), dir)
 	if err != nil {
 		t.Fatalf("a directory with no flake produced an error: %v", err)
 	}

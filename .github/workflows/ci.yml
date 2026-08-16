@@ -54,9 +54,36 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
-      - uses: golangci/golangci-lint-action@v6
+
+      # v8 tracks golangci-lint v2, which is what .golangci.yml is written for.
+      # v6 shipped a v1 binary built with an older Go and refused to load the
+      # config at all — "the Go language version used to build golangci-lint is
+      # lower than the targeted Go version" — so CI failed before linting a
+      # single line. Lowering the go directive in go.mod is the other half of
+      # that fix.
+      - uses: golangci/golangci-lint-action@v8
         with:
           version: latest
+
+  # The race detector needs cgo, which is why this is its own job rather than a
+  # flag on the one above: everything else runs with CGO_ENABLED=0, and turning
+  # it on for the whole workflow would mean building runtime/cgo for tests that
+  # gain nothing from it.
+  #
+  # internal/nix/stream.go drains two pipes into one shared log parser and is
+  # the only genuinely concurrent code here. It is worth a job of its own.
+  race:
+    runs-on: ubuntu-latest
+    env:
+      CGO_ENABLED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: test -race
+        run: go test -race ./... -timeout 15m
 
   nix:
     runs-on: ubuntu-latest
