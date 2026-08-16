@@ -5,6 +5,19 @@ on:
     branches: [main]
   pull_request:
 
+# A second push to a branch makes the first run's answer worthless, and the nix
+# job is slow enough that superseded runs otherwise queue behind each other.
+# main is exempt from cancellation — its runs are the record of what was green.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+# Nothing here writes to the repository. Declared explicitly rather than left to
+# the default, which is whatever the repository or org settings happen to grant
+# — and on a public repo that default is what a pull request from a fork gets.
+permissions:
+  contents: read
+
 # CI runs on plain ubuntu rather than NixOS, which is deliberate: it proves the
 # guards work. Everything that shells out to nixos-rebuild or reads
 # /nix/var/nix/profiles skips cleanly there, so a green run means the parsing,

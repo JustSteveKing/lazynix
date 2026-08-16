@@ -10,8 +10,8 @@ import (
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 
-	"github.com/juststeveking/lazynix/internal/nix"
-	"github.com/juststeveking/lazynix/internal/theme"
+	"github.com/JustSteveKing/lazynix/internal/nix"
+	"github.com/JustSteveKing/lazynix/internal/theme"
 )
 
 // Sections and overlays live in layout.go — the navigation model is part of

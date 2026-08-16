@@ -8,7 +8,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
-	"github.com/juststeveking/lazynix/internal/nix"
+	"github.com/JustSteveKing/lazynix/internal/nix"
 )
 
 // THE UPDATE PREVIEW.

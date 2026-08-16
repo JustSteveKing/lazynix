@@ -9,7 +9,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
-	"github.com/juststeveking/lazynix/internal/nix"
+	"github.com/JustSteveKing/lazynix/internal/nix"
 )
 
 // maxLogLines bounds what is kept from a run. A full rebuild prints tens of
@@ -106,6 +106,14 @@ func (m Model) handleRebuildKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		a := rebuildAction(m.target, nix.RebuildSwitch)
+		m.pending = &a
+		return m, nil
+
+	case key.Matches(msg, m.keys.RebuildTest):
+		if !m.target.Ready() {
+			return m, nil
+		}
+		a := rebuildAction(m.target, nix.RebuildTest)
 		m.pending = &a
 		return m, nil
 

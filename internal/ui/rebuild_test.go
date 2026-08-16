@@ -8,7 +8,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
-	"github.com/juststeveking/lazynix/internal/nix"
+	"github.com/JustSteveKing/lazynix/internal/nix"
 )
 
 // A real nixos-rebuild failure, captured shape and all: the position lines sit

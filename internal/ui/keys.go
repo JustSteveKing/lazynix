@@ -44,6 +44,7 @@ type KeyMap struct {
 	// exactly the drift this file exists to prevent.
 	Build         key.Binding
 	RebuildSwitch key.Binding
+	RebuildTest   key.Binding
 	BootDefault   key.Binding
 	Cancel        key.Binding
 	OpenEditor    key.Binding
@@ -152,6 +153,15 @@ func DefaultKeyMap() KeyMap {
 			key.WithKeys("S"),
 			key.WithHelp("S", "switch (activate now)"),
 		),
+		// Uppercase like switch, because it is the same class of thing —
+		// activation, needing sudo. The difference is that it leaves no boot
+		// entry, so a configuration that breaks the desktop is undone by
+		// rebooting rather than by finding a tty. That makes it the one to
+		// reach for on a change that could take the session down.
+		RebuildTest: key.NewBinding(
+			key.WithKeys("T"),
+			key.WithHelp("T", "test (no boot entry)"),
+		),
 		// `o` for boot, because `b` is build and the two are the pair most
 		// worth not confusing: one changes nothing about the running system,
 		// the other changes what the machine starts as.
@@ -227,7 +237,7 @@ func (k KeyMap) shortHelpFor(s section, o overlay) []key.Binding {
 	case sectionStore:
 		return []key.Binding{k.NextSection, k.Up, k.Down, k.Scan, k.GC, k.Help, k.Quit}
 	case sectionRebuild:
-		return []key.Binding{k.NextSection, k.Build, k.RebuildSwitch, k.BootDefault, k.OpenEditor, k.Help, k.Quit}
+		return []key.Binding{k.NextSection, k.Build, k.RebuildSwitch, k.RebuildTest, k.BootDefault, k.OpenEditor, k.Help, k.Quit}
 	case sectionSearch:
 		return []key.Binding{k.NextSection, k.Up, k.Down, k.Try, k.Help, k.Quit}
 	default:
@@ -242,7 +252,7 @@ func (k KeyMap) FullHelp() [][]key.Binding {
 		{k.Up, k.Down, k.Top, k.Bottom},
 		{k.Diff, k.DiffCurrent, k.Mark},
 		{k.Rollback, k.SwitchTo, k.Delete, k.GC},
-		{k.Build, k.RebuildSwitch, k.BootDefault, k.Cancel, k.OpenEditor},
+		{k.Build, k.RebuildSwitch, k.RebuildTest, k.BootDefault, k.Cancel, k.OpenEditor},
 		{k.UpdateOne, k.UpdateAll, k.Scan},
 		{k.Try},
 		{k.Help, k.Quit},

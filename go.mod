@@ -1,4 +1,4 @@
-module github.com/juststeveking/lazynix
+module github.com/JustSteveKing/lazynix
 
 // 1.23 rather than the toolchain's own version. Nothing here needs newer —
 // range-over-int (1.22) is the most modern thing used — and the directive is a

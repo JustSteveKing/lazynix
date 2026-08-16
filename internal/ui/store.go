@@ -7,7 +7,7 @@ import (
 	"github.com/charmbracelet/bubbles/key"
 	tea "github.com/charmbracelet/bubbletea"
 
-	"github.com/juststeveking/lazynix/internal/nix"
+	"github.com/JustSteveKing/lazynix/internal/nix"
 )
 
 // THE STORE PANE.

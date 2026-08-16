@@ -7,7 +7,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
-	"github.com/juststeveking/lazynix/internal/nix"
+	"github.com/JustSteveKing/lazynix/internal/nix"
 )
 
 // action is something that changes the system, held pending until confirmed.
@@ -130,15 +130,22 @@ func deleteAction(p nix.Profile, g nix.Generation) action {
 	}
 }
 
-// rebuildAction is `switch` or `boot` — the kinds that activate and therefore
-// need root. `build` never comes through here: it runs unprivileged and streams
-// into the pane, which is the whole reason it is separate.
+// rebuildAction is `switch`, `test` or `boot` — the kinds that activate and
+// therefore need root. `build` never comes through here: it runs unprivileged
+// and streams into the pane, which is the whole reason it is separate.
 func rebuildAction(t nix.Target, kind nix.RebuildKind) action {
 	var detail string
 	switch kind {
 	case nix.RebuildSwitch:
 		detail = "Builds the configuration and activates it now. Services restart, " +
 			"the new generation becomes current, and it is added to the boot menu."
+	case nix.RebuildTest:
+		// The reason to offer this at all: it is the only activation that a
+		// reboot undoes. Worth saying so plainly, because "test" on its own
+		// reads like a dry run, which it is not — services really do restart.
+		detail = "Builds the configuration and activates it now, but adds no boot " +
+			"entry — so rebooting returns to the current generation. Services still " +
+			"restart. This is the one to use when the change could break the session."
 	case nix.RebuildBoot:
 		detail = "Builds the configuration and makes it the default at next boot, " +
 			"without activating anything now. Nothing about the running system changes."

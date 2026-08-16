@@ -1,5 +1,9 @@
 # lazynix
 
+[![ci](https://github.com/JustSteveKing/lazynix/actions/workflows/ci.yml/badge.svg)](https://github.com/JustSteveKing/lazynix/actions/workflows/ci.yml)
+[![go reference](https://pkg.go.dev/badge/github.com/JustSteveKing/lazynix.svg)](https://pkg.go.dev/github.com/JustSteveKing/lazynix)
+[![licence](https://img.shields.io/github/license/JustSteveKing/lazynix)](LICENSE)
+
 A TUI for NixOS generations, closures and rebuilds.
 
 `nixos-rebuild list-generations` prints a flat table with no sizes and no notion
@@ -8,6 +12,39 @@ Neither answers the question a machine that rebuilds often actually has: *does
 this difference require a reboot, and what can I delete*.
 
 ![lazynix](demo.gif)
+
+## Installing
+
+As a flake input, which is how it is meant to be used — the wrapper is where the
+palette gets injected, so this is also what makes it theme with the rest of the
+system:
+
+```nix
+inputs.lazynix = {
+  url = "github:JustSteveKing/lazynix";
+  inputs.nixpkgs.follows = "nixpkgs";
+};
+
+# then, in a home-manager or NixOS module
+home.packages = [ inputs.lazynix.packages.${pkgs.system}.default ];
+```
+
+To try it without adding anything:
+
+```bash
+nix run github:JustSteveKing/lazynix
+```
+
+Or without Nix in the loop at all, though it then has no packaged palette and
+falls back to the built-in one:
+
+```bash
+go install github.com/JustSteveKing/lazynix/cmd/lazynix@latest
+```
+
+Everything it reads is unprivileged. The only commands that need `sudo` are the
+ones behind a confirmation, and they are listed under
+[Privileged actions](#privileged-actions).
 
 ## Usage
 
@@ -89,6 +126,7 @@ In the rebuild pane:
 |---|---|
 | `b` | build — no sudo, streams into the pane with live counts |
 | `S` | switch — build and activate now (confirms first) |
+| `T` | test — activate now, but add no boot entry (confirms first) |
 | `o` | boot — build and make it the default at next start (confirms first) |
 | `c` | cancel a running build |
 | `e` | open the failing file in your editor |
@@ -278,6 +316,13 @@ machine whose profile and running state disagree.
 Note that deleting a generation frees no disk space by itself. The closure stays
 until a garbage collection runs; `X` is the one that actually reclaims space.
 
+Of the three activations, `T` is the one to reach for when a change could take
+the session down — a compositor, a display manager, a graphics driver. `test`
+activates exactly like `switch` does, services and all, but writes no boot
+entry, so a configuration that leaves you without a desktop is undone by holding
+the power button rather than by finding a tty and rolling back blind. The
+confirmation says as much, because "test" reads like a dry run and is not one.
+
 ## Theming
 
 lazynix reads a base16 palette as JSON, in this order:
@@ -387,20 +432,27 @@ than a revision.
 
 Implemented: generations, closure diffs, flake input ages **and updating them
 with a preview**, rollback, switching to a generation, deleting generations,
-garbage collection, `build`/`switch`/`boot` from the rebuild pane, live build
-progress, error extraction with structured positions, non-flake (channel)
+garbage collection, `build`/`switch`/`test`/`boot` from the rebuild pane, live
+build progress, error extraction with structured positions, non-flake (channel)
 systems, profiles other than the system one, specialisations, and `NO_COLOR`.
 
 Plus the store section, and searching nixpkgs with an installed column.
 
-Not done: `nix why-depends` from the store pane, to answer why something is in
-a closure at all — the argv is there (`nix.WhyDependsArgs`) but nothing calls
-it. The race detector has still never run against the shared log parser in
-`internal/nix/stream.go`, because `-race` requires cgo and everything here
-builds with `CGO_ENABLED=0`. Also missing: per-generation closure sizes
-computed in the background rather than on selection, `test` alongside `switch`
-and `boot`, a filter on the diff pane, and a recover that restores the terminal
-if `Update` ever panics.
+The race detector runs in CI as a job of its own — `internal/nix/stream.go`
+drains two pipes into one shared log parser and is the only genuinely concurrent
+code here. It has been clean since it first ran.
+
+Not done: `nix why-depends` from the store pane, to answer why something is in a
+closure at all — the argv is there (`nix.WhyDependsArgs`) but nothing calls it.
+Also missing: per-generation closure sizes computed in the background rather
+than on selection, a filter on the diff pane, and a recover that restores the
+terminal if `Update` ever panics.
+
+The privileged actions are the least-exercised part. They are covered at the
+argv level and behind confirmations, but rollback, switch, delete and garbage
+collection have not each been run against a real machine as often as the
+read-only paths have. Read the command in the confirmation before pressing `y`
+— it is shown in full for that reason.
 
 Not done: 
 `nix.Rebuild`, because `-race` requires cgo and everything here builds with

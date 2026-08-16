@@ -1,12 +1,13 @@
 package ui
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
 
-	"github.com/juststeveking/lazynix/internal/nix"
+	"github.com/JustSteveKing/lazynix/internal/nix"
 )
 
 // The invariant the whole confirmation exists for: pressing an action key must
@@ -172,6 +173,53 @@ func TestRebuildArgsPrivilege(t *testing.T) {
 	}
 	if nix.RebuildBuild.NeedsRoot() {
 		t.Error("build claims to need root")
+	}
+}
+
+// Every activation key in the rebuild pane must reach a confirmation for the
+// kind it advertises.
+//
+// This exists because `test` was declared in internal/nix, covered by the argv
+// test above, listed in nobody's keymap and reachable by no keypress — a whole
+// rebuild mode that was tested and unusable. An argv test cannot catch that;
+// only pressing the key can.
+func TestEveryRebuildKeyReachesItsKind(t *testing.T) {
+	base := newTestModel(t, 100, 30)
+	base = send(t, base, targetMsg{target: flakeTarget()})
+	base.section = sectionRebuild
+
+	for _, tc := range []struct {
+		key  string
+		kind nix.RebuildKind
+	}{
+		{"S", nix.RebuildSwitch},
+		{"T", nix.RebuildTest},
+		{"o", nix.RebuildBoot},
+	} {
+		m := send(t, base, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(tc.key)})
+		if m.pending == nil {
+			t.Fatalf("%q opened no confirmation", tc.key)
+		}
+		if !strings.Contains(m.pending.title, "nixos-rebuild "+string(tc.kind)) {
+			t.Errorf("%q opened %q, want nixos-rebuild %s", tc.key, m.pending.title, tc.kind)
+		}
+		// Each one says something different about what it does to the running
+		// system, which is the only reason to offer three of them.
+		if m.pending.detail == "" {
+			t.Errorf("%q has no explanation", tc.key)
+		}
+	}
+
+	// And the pane's own footer must name them, or they are undiscoverable.
+	help := base.keys.shortHelpFor(sectionRebuild, overlayNone)
+	var keys []string
+	for _, b := range help {
+		keys = append(keys, b.Help().Key)
+	}
+	for _, want := range []string{"b", "S", "T", "o"} {
+		if !slices.Contains(keys, want) {
+			t.Errorf("the rebuild footer does not offer %q: %v", want, keys)
+		}
 	}
 }
 

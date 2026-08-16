@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/juststeveking/lazynix/internal/nix"
+	"github.com/JustSteveKing/lazynix/internal/nix"
 )
 
 // framed builds a model with enough in it that every section has something to

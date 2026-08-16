@@ -1,0 +1,29 @@
+version: 2
+
+# Grouped and monthly on purpose. This is a four-dependency project — bubbletea,
+# bubbles, lipgloss and their transitive charm packages move together, and
+# ungrouped weekly updates would open five pull requests a month for what is one
+# decision. The nix side is deliberately absent: flake.lock is bumped from the
+# nixconfig that consumes this, not from here.
+updates:
+  - package-ecosystem: gomod
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      charm:
+        patterns:
+          - "github.com/charmbracelet/*"
+          - "github.com/muesli/*"
+      go:
+        patterns:
+          - "*"
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns:
+          - "*"

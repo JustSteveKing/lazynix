@@ -19,8 +19,8 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
-	"github.com/juststeveking/lazynix/internal/nix"
-	"github.com/juststeveking/lazynix/internal/ui"
+	"github.com/JustSteveKing/lazynix/internal/nix"
+	"github.com/JustSteveKing/lazynix/internal/ui"
 )
 
 // version is set at build time with -ldflags "-X main.version=…". The default
