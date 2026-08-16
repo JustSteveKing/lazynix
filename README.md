@@ -50,7 +50,9 @@ the machine is visible without opening anything:
   Rebuild           │  83    14 Aug 03:50  2d    7.1.6    —          …
 ```
 
-`tab` and `shift-tab` cycle sections; `1`–`4` jump straight to one. Below 84
+`tab` and `shift-tab` cycle sections; `1`–`5` jump straight to one. In the
+search section almost every key is text, so only tab, esc and ctrl-c stay
+global there. Below 84
 columns the sidebar is dropped and the detail takes the full width.
 
 Diffs and update previews are **overlays inside a section** rather than
@@ -61,7 +63,7 @@ went.
 | key | |
 |---|---|
 | `tab` / `shift-tab` | next / previous section |
-| `1`–`4` | jump to a section |
+| `1`–`5` | jump to a section |
 | `↑`/`k`, `↓`/`j` | move |
 | `g`, `G` | top, bottom |
 | `enter` | diff against the previous generation |
@@ -142,6 +144,40 @@ it never will.
 The preview builds with `nix build --no-link --print-out-paths` rather than
 `nixos-rebuild build`, so no `result` symlink is left in a config repo pointing
 at something you may be about to throw away.
+
+## Searching nixpkgs
+
+The **Search** section (`5`). Type; results appear after a short pause.
+
+```
+search nixpkgs
+› ripgrep
+8 results  ·  installed shows what this system already has
+
+  attribute              version    installed   description
+  ripgrep                15.2.0     15.2.0      Utility that combines the usability…
+  bat-extras.batgrep     2024.08.24 —           Quickly search through and highlight…
+  ripgrep-all            0.10.10    —           Ripgrep, but also search in PDFs, E…
+```
+
+The **installed** column is why this is a section rather than a shell alias for
+`nix search`. On a config-managed NixOS the useful question about a package is
+rarely "does it exist" and almost always "do I already have it, and is mine
+older" — lazynix reads the system closure for its diffs anyway, so it answers
+that for free. An older local version is highlighted.
+
+Matching is by package NAME rather than attribute, because the two differ:
+`bat-extras.batgrep` has the pname `batgrep`, and a closure only knows the
+latter.
+
+`enter` opens a shell with the selection on PATH. There is no "install" to
+offer that would not fight the configuration — a package belongs in a file, not
+an imperative profile — and trying it in a subshell is what you actually want
+before deciding to add it. It leaves nothing behind.
+
+The first search on a machine takes ten seconds or more while nix builds its
+evaluation cache; the rest are about a second. The section says so rather than
+looking hung.
 
 ## The store
 
@@ -355,7 +391,7 @@ garbage collection, `build`/`switch`/`boot` from the rebuild pane, live build
 progress, error extraction with structured positions, non-flake (channel)
 systems, profiles other than the system one, specialisations, and `NO_COLOR`.
 
-Plus the store pane: GC roots, what they pin, and what a collection would free.
+Plus the store section, and searching nixpkgs with an installed column.
 
 Not done: `nix why-depends` from the store pane, to answer why something is in
 a closure at all — the argv is there (`nix.WhyDependsArgs`) but nothing calls

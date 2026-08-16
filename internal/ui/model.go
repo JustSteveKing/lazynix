@@ -7,6 +7,7 @@ import (
 
 	"github.com/charmbracelet/bubbles/help"
 	"github.com/charmbracelet/bubbles/key"
+	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/juststeveking/lazynix/internal/nix"
@@ -86,6 +87,15 @@ type Model struct {
 	reclaimable *nix.Reclaimable
 	scanning    bool
 
+	// The search section: a query field, results from nixpkgs, and the running
+	// system's closure to annotate them with what is already installed.
+	search    textinput.Model
+	results   []nix.SearchResult
+	closure   nix.Closure
+	searching bool
+	searchRan bool
+	searchErr error
+
 	// update is the flake-update preview: update the lock, build without
 	// activating, diff against the running system, then keep or revert.
 	update updatePreview
@@ -123,6 +133,7 @@ func New(flakeDir string, profile nix.Profile) Model {
 		sizes:         map[int]int64{},
 		editor:        editor,
 		rebuildFollow: true,
+		search:        newSearchInput(),
 		loading:       "reading generations…",
 	}
 }
@@ -340,6 +351,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if next, cmd, handled := m.handleStoreMsg(msg); handled {
 		return next, cmd
 	}
+	if next, cmd, handled := m.handleSearchMsg(msg); handled {
+		return next, cmd
+	}
 
 	return m, nil
 }
@@ -368,6 +382,42 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.pending = nil
 		}
 		return m, nil
+	}
+
+	// WHILE THE QUERY FIELD HAS FOCUS, ALMOST EVERY KEY IS TEXT.
+	//
+	// The global actions below are single letters — `r` rolls back, `X`
+	// collects garbage — and the digits jump between sections. In a section
+	// built around typing, all of those are characters someone meant to put in
+	// a search box: typing "ripgrep" would otherwise open a rollback
+	// confirmation on the `r` and never reach the field.
+	//
+	// So only the keys that cannot be text stay global here: moving section,
+	// leaving, and quitting by control sequence.
+	if m.section == sectionSearch && m.search.Focused() {
+		switch {
+		case key.Matches(msg, m.keys.NextSection):
+			return m.gotoSection((m.section + 1) % sectionCount)
+		case key.Matches(msg, m.keys.PrevSection):
+			return m.gotoSection((m.section + sectionCount - 1) % sectionCount)
+		case msg.Type == tea.KeyCtrlC:
+			return m, tea.Quit
+		case key.Matches(msg, m.keys.Back):
+			if m.err != nil {
+				m.err = nil
+				return m, nil
+			}
+			// esc with an empty query leaves; with text in it, clears the text.
+			// Leaving a half-typed search behind and then wondering why the
+			// next `q` quits is a worse surprise than one extra keypress.
+			if m.search.Value() != "" {
+				m.search.SetValue("")
+				m.results = nil
+				return m, nil
+			}
+			return m.gotoSection(sectionGenerations)
+		}
+		return m.handleSearchKey(msg)
 	}
 
 	switch {
@@ -435,6 +485,8 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m.handleRebuildKey(msg)
 	case sectionStore:
 		return m.handleStoreKey(msg)
+	case sectionSearch:
+		return m.handleSearchKey(msg)
 	}
 	return m, nil
 }
@@ -451,14 +503,30 @@ func (m Model) gotoSection(s section) (tea.Model, tea.Cmd) {
 	m.overlay = overlayNone
 	m.cursor = 0
 
+	// The query field only takes keystrokes while its section is showing.
+	// Leaving it focused elsewhere would swallow every letter — `r` would type
+	// an r into a hidden search box instead of rolling back.
+	m.search.Blur()
+
 	switch s {
 	case sectionGenerations:
 		return m, m.sizeForCursor()
+
 	case sectionStore:
 		if !m.rootsLoaded {
 			return m, loadRoots()
 		}
 		return m, m.sizeForRoot()
+
+	case sectionSearch:
+		m.search.Focus()
+		// The closure is what turns a `nix search` wrapper into something worth
+		// having — it is where the "installed" column comes from — and it is
+		// read once, on first arrival, rather than at startup.
+		if len(m.closure.Paths) == 0 {
+			return m, tea.Batch(textinput.Blink, loadCurrentClosure())
+		}
+		return m, textinput.Blink
 	}
 	return m, nil
 }
@@ -501,6 +569,8 @@ func (m Model) viewDetail() string {
 		return m.viewRebuild()
 	case sectionStore:
 		return m.viewStore()
+	case sectionSearch:
+		return m.viewSearch()
 	}
 	return m.viewGenerations()
 }

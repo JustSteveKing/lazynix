@@ -48,6 +48,11 @@ type KeyMap struct {
 	Cancel        key.Binding
 	OpenEditor    key.Binding
 
+	// Search. `enter` rather than a letter, because in the search section every
+	// letter is text you are typing — a letter binding there would be
+	// unreachable by construction.
+	Try key.Binding
+
 	Confirm key.Binding
 	Deny    key.Binding
 
@@ -163,9 +168,16 @@ func DefaultKeyMap() KeyMap {
 			key.WithHelp("e", "open the error"),
 		),
 
-		// Confirmation is y only. Enter is deliberately NOT bound: it is the
-		// key most likely to be pressed by reflex, and a dialog that activates
-		// a different system generation on a reflex keypress is a bad dialog.
+		Try: key.NewBinding(
+			key.WithKeys("enter"),
+			key.WithHelp("enter", "try in a shell"),
+		),
+
+		// Confirmation is y only. Enter is deliberately NOT bound HERE: it is
+		// the key most likely to be pressed by reflex, and a dialog that
+		// activates a different system generation on a reflex keypress is a bad
+		// dialog. That `enter` opens the confirmation elsewhere is the point —
+		// it gets you to the question, never past it.
 		Confirm: key.NewBinding(
 			key.WithKeys("y"),
 			key.WithHelp("y", "confirm"),
@@ -216,6 +228,8 @@ func (k KeyMap) shortHelpFor(s section, o overlay) []key.Binding {
 		return []key.Binding{k.NextSection, k.Up, k.Down, k.Scan, k.GC, k.Help, k.Quit}
 	case sectionRebuild:
 		return []key.Binding{k.NextSection, k.Build, k.RebuildSwitch, k.BootDefault, k.OpenEditor, k.Help, k.Quit}
+	case sectionSearch:
+		return []key.Binding{k.NextSection, k.Up, k.Down, k.Try, k.Help, k.Quit}
 	default:
 		return []key.Binding{k.NextSection, k.Up, k.Down, k.Diff, k.Rollback, k.Help, k.Quit}
 	}
@@ -230,6 +244,7 @@ func (k KeyMap) FullHelp() [][]key.Binding {
 		{k.Rollback, k.SwitchTo, k.Delete, k.GC},
 		{k.Build, k.RebuildSwitch, k.BootDefault, k.Cancel, k.OpenEditor},
 		{k.UpdateOne, k.UpdateAll, k.Scan},
+		{k.Try},
 		{k.Help, k.Quit},
 	}
 }

@@ -27,6 +27,7 @@ const (
 	sectionInputs
 	sectionStore
 	sectionRebuild
+	sectionSearch
 	sectionCount
 )
 
@@ -40,6 +41,8 @@ func (s section) String() string {
 		return "Store"
 	case sectionRebuild:
 		return "Rebuild"
+	case sectionSearch:
+		return "Search"
 	}
 	return ""
 }
@@ -152,6 +155,15 @@ func (m Model) sectionStatus(s section) string {
 			return "ok"
 		}
 		return ""
+
+	case sectionSearch:
+		if m.searching {
+			return "…"
+		}
+		if len(m.results) == 0 {
+			return ""
+		}
+		return itoa(len(m.results))
 	}
 	return ""
 }
