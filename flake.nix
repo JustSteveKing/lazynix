@@ -51,7 +51,7 @@
           # inside `go mod verify` complaining about modules.txt rather than
           # about the hash. Update this whenever go.mod changes; nix prints the
           # correct value on the mismatch.
-          vendorHash = "sha256-kVebfW2TJ4RyMmsv0fKtgGmqgImu6aOgzhXqkrzUP1k=";
+          vendorHash = "sha256-gPLuRTQ9suGQuDDA39rP6H9MIXnkB6BIzVTfraTeYl4=";
 
           # Nothing here needs a C compiler, and the sandbox has no reason to
           # provide one. Without this the build fails on runtime/cgo.
